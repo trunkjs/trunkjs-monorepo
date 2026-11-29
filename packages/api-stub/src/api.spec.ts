@@ -52,6 +52,74 @@ describe('createApi', () => {
 });
 
 
+describe('HTTP errors', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['application/json', { error: {
+      message: 'AI quota exhausted at /srv/Worker.php:42 in runAi; '
+        + 'https://worker:provider-pass@provider.example.test/run?token=provider-token '
+        + 'Authorization: Bearer auth-secret api_key=key-secret',
+    } }, 'AI quota exhausted at /srv/Worker.php:42 in runAi'],
+    ['application/problem+json', { title: 'Processing failed', detail: 'Worker timed out' }, 'Worker timed out'],
+  ] as const)('preserves the server reason and response for %s failures', async (contentType, body, reason) => {
+    const response = new Response(JSON.stringify(body), {
+      status: 429,
+      statusText: 'Too Many Requests',
+      headers: { 'Content-Type': contentType },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+    const onError = vi.fn();
+    const api = createApi<TestApi>(routes, {
+      baseUrl: 'https://user:password@api.example.test',
+      query: { access_token: 'private-token' },
+      onError,
+    });
+    const error = await api.Test.Get.request().catch(error => error);
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toContain('429 Too Many Requests');
+    expect(error.message).toContain(reason);
+    expect(error.message).toContain('https://api.example.test/api/test');
+    for (const secret of ['private-token', 'user:password', 'provider-pass', 'provider-token', 'auth-secret', 'key-secret']) {
+      expect(error.message).not.toContain(secret);
+    }
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ error, response }));
+    await expect(response.json()).resolves.toEqual(body);
+  });
+
+  it.each([
+    ['malformed JSON', () => new Response('{"error":', {
+      status: 502,
+      statusText: 'Bad Gateway',
+      headers: { 'Content-Type': 'application/json' },
+    })],
+    ['unreadable body', () => new Response(new ReadableStream({
+      start(controller) { controller.error(new Error('body read failed')); },
+    }), { status: 502, statusText: 'Bad Gateway' })],
+  ] as const)('keeps the HTTP failure when the response has %s', async (_name, response) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response()));
+    await expect(createApi<TestApi>(routes).Test.Get.request()).rejects.toThrow('502 Bad Gateway');
+  });
+
+  it('reports the HTTP failure even when its error body never finishes', async () => {
+    vi.useFakeTimers();
+    const response = new Response(new ReadableStream(), { status: 503 });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+    const onError = vi.fn();
+    const running = createApi<TestApi>(routes, { onError }).Test.Get.request();
+    const rejected = expect(running).rejects.toThrow('503');
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(2000);
+    await rejected;
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ status: 'error', response }));
+    await response.body?.cancel();
+  });
+});
+
+
 describe('request concurrency', () => {
   afterEach(() => vi.unstubAllGlobals());
 

@@ -1,4 +1,5 @@
 import { withFeedback } from './feedback';
+import { createHttpError } from './http-error';
 import { runMiddleware } from './middleware';
 import { RequestConcurrency } from './concurrency';
 import { readNdjson } from './ndjson';
@@ -110,7 +111,7 @@ async function executeRequest(
         await concurrency.run(context, input.concurrency ?? config.concurrency ?? 'queue', async (transport) => {
           transport.response = await fetch(transport.url, transport.init);
           if (!transport.response.ok)
-            throw new Error(`API request failed: ${transport.response.status} ${transport.response.statusText}`);
+            throw await createHttpError(transport.response, transport.url, transport.init.signal);
           transport.data = transport.response.status === 204 ? undefined : await transport.response.json();
         }, undefined, input.concurrencyLimit ?? config.concurrencyLimit);
       } catch (error) {
@@ -131,6 +132,9 @@ async function executeNdjson(
   concurrency: RequestConcurrency,
 ): Promise<void> {
   if (typeof input.onLine !== 'function') throw new TypeError('NDJSON requires an onLine callback');
+  if (input.terminal !== undefined && typeof input.terminal !== 'function') {
+    throw new TypeError('NDJSON terminal must be a callback');
+  }
   if (input.idleWarningMs !== undefined && (!Number.isFinite(input.idleWarningMs) || input.idleWarningMs < 0)) {
     throw new RangeError('idleWarningMs must be a finite non-negative number');
   }
@@ -138,22 +142,37 @@ async function executeNdjson(
   const context = createContext(name, definition, config, input, 'ndjson');
   context.init.headers = mergeHeaders({ Accept: 'application/x-ndjson' }, context.init.headers);
   return withFeedback(config, input, context, async () => {
+    const terminal = input.terminal;
+    let succeeded = false;
+    // Joined callers share transport, but each validates the records it receives.
+    const onLine = terminal ? async (event: unknown) => {
+      if (succeeded) {
+        throw new Error('NDJSON stream received data after a terminal success event: ' + name);
+      }
+      await input.onLine(event);
+      const outcome = terminal(event);
+      if (outcome === 'success') succeeded = true;
+      else if (outcome !== undefined) throw outcome;
+    } : input.onLine;
+
     await runMiddleware(config.middleware ?? [], context, async () => {
       try {
         await concurrency.run(context, input.concurrency ?? config.concurrency ?? 'queue', async (transport, onLine) => {
           transport.response = await fetch(transport.url, transport.init);
-          if (!transport.response.ok) {
-            await transport.response.body?.cancel().catch(() => undefined);
-            throw new Error(`API request failed: ${transport.response.status} ${transport.response.statusText}`);
-          }
+          if (!transport.response.ok)
+            throw await createHttpError(transport.response, transport.url, transport.init.signal);
           await readNdjson(transport.response, { ...input, onLine }, transport.init.signal);
-        }, input.onLine, input.concurrencyLimit ?? config.concurrencyLimit);
+        }, onLine, input.concurrencyLimit ?? config.concurrencyLimit);
       } catch (error) {
         context.error = error;
         throw error;
       }
     });
     if (context.error !== undefined) throw context.error;
+    if (terminal) {
+      context.init.signal?.throwIfAborted();
+      if (!succeeded) throw new Error('NDJSON stream ended without a terminal success event: ' + name);
+    }
   });
 }
 

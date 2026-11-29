@@ -76,6 +76,75 @@ describe('NDJSON streaming', () => {
     expect(events).toEqual(['before', 'first', 'second', 'after']);
   });
 
+  it('waits for EOF after a terminal success event before reporting success', async () => {
+    const { response, controller } = openStream();
+    mockFetch(response);
+    const onLine = vi.fn();
+    const onFeedbackEnd = vi.fn();
+    const running = api().with({ onFeedbackEnd }).Build.Run.ndjson({
+      onLine,
+      terminal: event => event.message === 'done' ? 'success' : undefined,
+    });
+    controller.enqueue(encoder.encode('{"message":"done"}\n'));
+    await vi.waitFor(() => expect(onLine).toHaveBeenCalledWith({ message: 'done' }));
+    expect(onFeedbackEnd).not.toHaveBeenCalled();
+    controller.close();
+    await expect(running).resolves.toBeUndefined();
+    expect(onFeedbackEnd).toHaveBeenCalledOnce();
+    expect(onFeedbackEnd).toHaveBeenCalledWith(expect.objectContaining({ status: 'success' }));
+  });
+
+  it.each(['', '{"message":"progress"}\n'])('reports EOF without terminal success as an error: %s', async data => {
+    mockFetch(new Response(data, { headers: { 'Content-Type': 'application/x-ndjson' } }));
+    const onFeedbackEnd = vi.fn();
+    const onError = vi.fn();
+    await expect(api().with({ onFeedbackEnd, onError }).Build.Run.ndjson({
+      onLine: vi.fn(),
+      terminal: () => undefined,
+    })).rejects.toThrow('without a terminal success event');
+    expect(onFeedbackEnd).toHaveBeenCalledOnce();
+    expect(onFeedbackEnd).toHaveBeenCalledWith(expect.objectContaining({ status: 'error' }));
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({
+      error: expect.objectContaining({ message: expect.stringContaining('without a terminal success event') }),
+    }));
+  });
+
+  it('awaits delivery of a terminal error before rejecting with its reason', async () => {
+    const { response, controller, cancel } = openStream();
+    mockFetch(response);
+    const failure = new Error('AI quota exhausted');
+    const terminal = vi.fn(() => failure);
+    const onFeedbackEnd = vi.fn();
+    const onError = vi.fn();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const onLine = vi.fn(async () => { await gate; });
+    const running = api().with({ onFeedbackEnd, onError }).Build.Run.ndjson({ onLine, terminal });
+    const rejected = expect(running).rejects.toBe(failure);
+    controller.enqueue(encoder.encode('{"message":"AI quota exhausted"}\n'));
+    await vi.waitFor(() => expect(onLine).toHaveBeenCalledWith({ message: 'AI quota exhausted' }));
+    expect(terminal).not.toHaveBeenCalled();
+    expect(onFeedbackEnd).not.toHaveBeenCalled();
+    release();
+    await rejected;
+    expect(onFeedbackEnd).toHaveBeenCalledWith(expect.objectContaining({ status: 'error', error: failure }));
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ error: failure }));
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(response.body?.locked).toBe(false);
+  });
+
+  it.each(['done', 'extra'])('rejects records after terminal success: %s', async message => {
+    mockFetch(new Response('{"message":"done"}\n' + JSON.stringify({ message }) + '\n', {
+      headers: { 'Content-Type': 'application/x-ndjson' },
+    }));
+    const onLine = vi.fn();
+    await expect(api().Build.Run.ndjson({
+      onLine,
+      terminal: event => event.message === 'done' ? 'success' : undefined,
+    })).rejects.toThrow('after a terminal success event');
+    expect(onLine.mock.calls).toEqual([[{ message: 'done' }]]);
+  });
+
   it.each([
     ['not json\n', 'Invalid JSON'],
     ['[]\n', 'Expected a JSON object'],
@@ -94,9 +163,16 @@ describe('NDJSON streaming', () => {
     expect(response.body?.locked).toBe(false);
   });
 
-  it('rejects unsuccessful HTTP responses', async () => {
-    mockFetch(new Response('unavailable', { status: 503 }));
-    await expect(api().Build.Run.ndjson({ onLine: vi.fn() })).rejects.toThrow('503');
+  it('preserves the HTTP error reason and response for feedback', async () => {
+    const response = new Response('AI provider unavailable', { status: 503 });
+    mockFetch(response);
+    const onError = vi.fn();
+    const error = await api().with({ onError }).Build.Run.ndjson({ onLine: vi.fn() }).catch(error => error);
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toContain('503');
+    expect(error.message).toContain('AI provider unavailable');
+    expect(onError).toHaveBeenCalledWith(expect.objectContaining({ error, response }));
+    await expect(response.text()).resolves.toBe('AI provider unavailable');
   });
 
   it('warns about compression and buffering without requiring chunked encoding', async () => {
@@ -141,7 +217,13 @@ describe('NDJSON streaming', () => {
       return response;
     }));
     const onLine = vi.fn();
-    const running = api().Build.Run.ndjson({ onLine, options: { signal: abort.signal } });
+    const onFeedbackEnd = vi.fn();
+    const onError = vi.fn();
+    const running = api().with({ onFeedbackEnd, onError }).Build.Run.ndjson({
+      onLine,
+      terminal: () => undefined,
+      options: { signal: abort.signal },
+    });
     const rejected = expect(running).rejects.toMatchObject({ name: 'AbortError' });
     controller.enqueue(encoder.encode('{"message":"first"}\n'));
     await vi.waitFor(() => expect(onLine).toHaveBeenCalledOnce());
@@ -149,6 +231,8 @@ describe('NDJSON streaming', () => {
     await rejected;
     await vi.waitFor(() => expect(response.body?.locked).toBe(false));
     expect(onLine).toHaveBeenCalledOnce();
+    expect(onFeedbackEnd).toHaveBeenCalledWith(expect.objectContaining({ status: 'aborted' }));
+    expect(onError).not.toHaveBeenCalled();
   });
 
   it('runs repeated calls independently despite the GET cache', async () => {
@@ -195,6 +279,50 @@ describe('NDJSON streaming', () => {
     expect(fetch).toHaveBeenCalledOnce();
     expect(first.mock.calls).toEqual([[{ message: 'old' }], [{ message: 'new' }]]);
     expect(second.mock.calls).toEqual([[{ message: 'new' }]]);
+  });
+
+  it.each([true, false])('isolates a terminal failure with the strict subscriber first: %s', async strictFirst => {
+    const { response, controller, cancel } = openStream();
+    const fetch = mockFetch(response);
+    const route = api().Build.Run.with({ concurrency: 'join' });
+    const failure = new Error('subscriber rejected this event');
+    const strict = vi.fn();
+    const remaining = vi.fn();
+    const strictCall = () => route.ndjson({ onLine: strict, terminal: () => failure });
+    const legacyCall = () => route.ndjson({ onLine: remaining });
+    const first = strictFirst ? strictCall() : legacyCall();
+    const second = strictFirst ? legacyCall() : strictCall();
+    const rejected = expect(strictFirst ? first : second).rejects.toBe(failure);
+    controller.enqueue(encoder.encode('{"message":"rejected"}\n'));
+    await rejected;
+    expect(cancel).not.toHaveBeenCalled();
+    controller.enqueue(encoder.encode('{"message":"remaining"}\n'));
+    controller.close();
+    await expect(strictFirst ? second : first).resolves.toBeUndefined();
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(strict.mock.calls).toEqual([[{ message: 'rejected' }]]);
+    expect(remaining.mock.calls).toEqual([[{ message: 'rejected' }], [{ message: 'remaining' }]]);
+  });
+
+  it.each(['join', 'join-full'] as const)('validates terminal records observed by a late %s subscriber', async concurrency => {
+    const { response, controller } = openStream();
+    const fetch = mockFetch(response);
+    const route = api().Build.Run.with({ concurrency });
+    const terminal = (event: Event) => event.message === 'done' ? 'success' as const : undefined;
+    const first = vi.fn();
+    const a = route.ndjson({ onLine: first, terminal });
+    controller.enqueue(encoder.encode('{"message":"done"}\n'));
+    await vi.waitFor(() => expect(first).toHaveBeenCalledOnce());
+
+    const second = vi.fn();
+    const b = route.ndjson({ onLine: second, terminal });
+    const result = concurrency === 'join'
+      ? expect(b).rejects.toThrow('without a terminal success event')
+      : expect(b).resolves.toBeUndefined();
+    controller.close();
+    await Promise.all([a, result]);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(second.mock.calls).toEqual(concurrency === 'join' ? [] : [[{ message: 'done' }]]);
   });
 
   it('rejects a duplicate until the stream ends', async () => {
