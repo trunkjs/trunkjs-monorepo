@@ -68,11 +68,11 @@ function getErrorReason(body: string, contentType: string | null): string | unde
     if (typeof value === 'string') candidates = [value];
     else if (value && typeof value === 'object') {
       const data = value as Record<string, unknown>;
-      const error = data.error;
+      const error = data['error'];
       const nestedMessage = error && typeof error === 'object'
-        ? (error as Record<string, unknown>).message
+        ? (error as Record<string, unknown>)['message']
         : undefined;
-      candidates = [nestedMessage, data.message, data.detail, error, data.title];
+      candidates = [nestedMessage, data['message'], data['detail'], error, data['title']];
     } else return undefined;
   } catch {
     // Proxy/PHP HTML pages are not helpful as user-visible error messages.
