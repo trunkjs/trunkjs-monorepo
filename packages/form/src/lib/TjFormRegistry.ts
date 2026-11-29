@@ -5,6 +5,8 @@ export interface TjFormContext {
   readonly submitter: HTMLElement | null;
   readonly sourceEvent: Event | null;
   readonly value: Record<string, unknown>;
+  readonly valid: boolean;
+  readonly invalidElements: HTMLElement[];
   getElements(): HTMLElement[];
 }
 
@@ -16,6 +18,7 @@ export interface TjFormPreset {
   value?: Record<string, unknown>;
   plugins?: readonly TjFormPlugin[];
   onSubmit?: (context: TjFormContext) => unknown | Promise<unknown>;
+  onInvalidSubmit?: (context: TjFormContext) => unknown | Promise<unknown>;
 }
 
 export type TjFormRegistryListener = (preset: TjFormPreset | undefined) => void;

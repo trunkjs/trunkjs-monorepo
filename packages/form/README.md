@@ -107,7 +107,7 @@ Ein fehlendes oder leeres `preset`-Attribut wählt das Standard-Preset. Es werde
 `<tj-form>` kombiniert.
 
 `<tj-form>` erzeugt bewusst kein natives `<form>`. Ein Klick auf einen zugehörigen Submit-Button oder
-`requestSubmit()` löst das abbrechbare Event `tj-form-submit` aus und ruft anschließend `onSubmit` auf. Buttons und
+Bei gültigen Eingaben löst `requestSubmit()` das abbrechbare Event `tj-form-submit` aus und ruft anschließend `onSubmit` auf. Der Kontext enthält `valid: true` und `invalidElements: []`. Bei ungültigen Eingaben wird stattdessen einmal der optionale Preset-Callback `onInvalidSubmit(context)` mit `valid: false` und den ungültigen Elementen in `invalidElements` aufgerufen. Buttons und
 Events verschachtelter Forms bleiben bei ihrer nächstgelegenen Form.
 
 `enterNextPlugin()` verhindert Submit per Enter, validiert das aktuelle Element und fokussiert bei Erfolg das nächste.
