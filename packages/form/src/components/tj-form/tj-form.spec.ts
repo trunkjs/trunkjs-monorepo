@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TjFormRegistry } from '../../lib/TjFormRegistry';
 import { TjForm, type TjFormUpdateDetail } from './tj-form';
 
 // Jede Form wird nach dem Test getrennt, damit delegierte Listener sauber entfernt werden.
@@ -106,6 +107,29 @@ describe('TjForm object binding', () => {
     }, { once: true });
     await form.requestSubmit();
     expect(value.title).toBe('Programmatisch');
+  });
+
+  it('routes submit attempts to the appropriate callback with their validation result', async () => {
+    const onSubmit = vi.fn();
+    const onInvalidSubmit = vi.fn();
+    const registry = new TjFormRegistry().register('default', { onSubmit, onInvalidSubmit });
+    const form = new TjForm(registry);
+    form.innerHTML = '<input name="first" required><input name="second" required><input name="hidden" required hidden>';
+    document.body.append(form);
+    const fields = [...form.querySelectorAll('input')].slice(0, 2);
+    const submitEvent = vi.fn();
+    form.addEventListener('tj-form-submit', submitEvent);
+
+    await form.requestSubmit();
+    expect(onInvalidSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ valid: false, invalidElements: fields }));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(submitEvent).not.toHaveBeenCalled();
+
+    fields.forEach((field) => { field.value = 'Filled'; });
+    await form.requestSubmit();
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ valid: true, invalidElements: [] }));
+    expect(submitEvent).toHaveBeenCalledTimes(1);
+    expect(onInvalidSubmit).toHaveBeenCalledTimes(1);
   });
 
   it('stops updating a replaced reference and detaches listeners on disconnect', () => {

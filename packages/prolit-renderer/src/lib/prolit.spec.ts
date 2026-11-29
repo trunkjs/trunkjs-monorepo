@@ -71,7 +71,7 @@ describe('prolit directive', () => {
     await tick();
     expect(target.querySelector('p')!.textContent).toBe('Linus:BUTTON');
   });
-  it('catches rejected final callbacks after preventDefault without hiding them behind fallback', async () => {
+  it('diagnoses rejected callbacks without replacing the form or losing input', async () => {
     const cause = new Error('private cause');
     const scope = scopeDefine({
       count: 0,
@@ -81,23 +81,28 @@ describe('prolit directive', () => {
           throw cause;
         },
       },
-      $tpl: prolit_html`<form @submit="$event.preventDefault(); $fn.save()"><button>Save</button></form>`,
+      $tpl: prolit_html`<form @submit="$event.preventDefault(); $fn.save()"><input><button>Save</button></form>`,
     });
     const { target } = mount(scope, 'Default');
     const diagnostics: ScopeDiagnostic[] = [];
     target.addEventListener('scope-error', (event) => diagnostics.push((event as CustomEvent<ScopeDiagnostic>).detail));
+    const input = target.querySelector('input')!;
+    input.value = 'Unsaved input';
     const event = new Event('submit', { bubbles: true, cancelable: true });
     target.querySelector('form')!.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
     await tick();
-    expect(target.querySelector('[data-prolit-error]')).not.toBeNull();
+    expect(target.querySelector('[data-prolit-error]')).toBeNull();
+    expect(target.querySelector('input')).toBe(input);
+    expect(input.value).toBe('Unsaved input');
+    expect(scope.count).toBe(1);
     expect(target.textContent).not.toContain('Default');
     expect(target.textContent).not.toContain('private cause');
     expect(diagnostics).toHaveLength(1);
     expect(diagnostics[0]).toMatchObject({ cause, phase: 'event' });
     expect(diagnostics[0].expression).toContain('$fn.save()');
   });
-  it('keeps a synchronous callback failure visible despite a queued earlier mutation', async () => {
+  it('preserves the view after a synchronous failure despite a queued earlier mutation', async () => {
     const scope = scopeDefine({
       count: 0,
       $fn: {
@@ -110,7 +115,9 @@ describe('prolit directive', () => {
     const { target } = mount(scope);
     target.querySelector('button')!.click();
     await tick();
-    expect(target.querySelector('[data-prolit-error]')).not.toBeNull();
+    expect(target.querySelector('[data-prolit-error]')).toBeNull();
+    expect(target.querySelector('button')!.textContent).toBe('Fail');
+    expect(scope.count).toBe(1);
   });
   it('diagnoses template errors with original cause and permits recovery through a corrected template', async () => {
     const target = document.createElement('div');

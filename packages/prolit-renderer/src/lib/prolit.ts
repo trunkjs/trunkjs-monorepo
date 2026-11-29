@@ -6,13 +6,12 @@ import { connect, disconnect, getRuntime, type ScopeBinding, type ScopeDiagnosti
 import { isProlitScope, type ProlitScope } from './scopeDefine';
 
 const renderFailure = () => html`<p role="alert" data-prolit-error>Inhalt konnte nicht dargestellt werden.</p>`;
-const eventFailure = () => html`<p role="alert" data-prolit-error>Aktion konnte nicht ausgeführt werden.</p>`;
 
 class ProlitDirective extends AsyncDirective implements ScopeBinding {
   private scope?: ProlitScope;
   private part?: ChildPart;
   private failureRevision = -1;
-  private failure?: 'render' | 'event' | 'connect';
+  private failure?: 'render' | 'connect';
   private diagnosticTarget?: EventTarget;
 
   constructor(info: PartInfo) {
@@ -52,7 +51,6 @@ class ProlitDirective extends AsyncDirective implements ScopeBinding {
   }
   private renderScope(): unknown {
     if (this.failure === 'connect' || this.failure === 'render') return renderFailure();
-    if (this.failure === 'event') return eventFailure();
     try {
       return this.scope!.$tpl.render();
     } catch (cause) {
@@ -71,12 +69,8 @@ class ProlitDirective extends AsyncDirective implements ScopeBinding {
     if (error.cause instanceof ProlitExpressionError) {
       error = { ...error, expression: error.cause.expression, cause: error.cause.cause };
     }
-    if (['event', 'render', 'connect'].includes(error.phase))
+    if (['render', 'connect'].includes(error.phase))
       this.failureRevision = getRuntime(this.scope)?.revision ?? -1;
-    if (error.phase === 'event') {
-      this.failure = 'event';
-      if (this.isConnected) this.setValue(eventFailure());
-    }
     const parent = this.part?.parentNode;
     const target = parent instanceof ShadowRoot ? parent.host : parent;
     const event = new CustomEvent<ScopeDiagnostic>('scope-error', { detail: error, bubbles: true, composed: true });

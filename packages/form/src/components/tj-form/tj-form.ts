@@ -111,12 +111,12 @@ export class TjForm extends HTMLElement {
   }
 
   public async requestSubmit(submitter: HTMLElement | null = null, sourceEvent: Event | null = null): Promise<unknown> {
-    // Prevents handlers from starting feedback or network work while a form control is invalid.
-    if (!this.validateControls()) {
-      return undefined;
+    const invalidElements = this.validateControls();
+    if (invalidElements.length > 0) {
+      return this.activePreset?.onInvalidSubmit?.(this.createContext(submitter, sourceEvent, invalidElements));
     }
 
-    const context = this.createContext(submitter, sourceEvent);
+    const context = this.createContext(submitter, sourceEvent, invalidElements);
     const proceed = this.dispatchEvent(
       new CustomEvent<TjFormSubmitDetail>('tj-form-submit', {
         bubbles: true,
@@ -154,7 +154,7 @@ export class TjForm extends HTMLElement {
   }
 
   // Validates native and form-associated custom controls before dispatching the submit event.
-  private validateControls(): boolean {
+  private validateControls(): HTMLElement[] {
     const invalidControls: Array<HTMLElement & { reportValidity?: () => boolean; focus?: () => void }> = [];
 
     for (const element of this.getElements()) {
@@ -176,7 +176,7 @@ export class TjForm extends HTMLElement {
     // Reports every invalid control so all visible validation messages are shown at once.
     invalidControls.forEach((control) => control.reportValidity?.());
     invalidControls[0]?.focus?.();
-    return invalidControls.length === 0;
+    return invalidControls;
   }
 
   // Uses the browser visibility API where available and falls back to the relevant HTML visibility states.
@@ -193,12 +193,14 @@ export class TjForm extends HTMLElement {
     return style.display !== 'none' && style.visibility !== 'hidden';
   }
 
-  private createContext(submitter: HTMLElement | null, sourceEvent: Event | null): TjFormContext {
+  private createContext(submitter: HTMLElement | null, sourceEvent: Event | null, invalidElements: HTMLElement[]): TjFormContext {
     return {
       form: this,
       submitter,
       sourceEvent,
       value: this.value,
+      valid: invalidElements.length === 0,
+      invalidElements,
       getElements: () => this.getElements(),
     };
   }

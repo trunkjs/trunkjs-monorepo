@@ -1,8 +1,7 @@
 import { LitElement, html, unsafeCSS } from 'lit';
-import { customElement, property } from 'lit/decorators.js';
+import { property } from 'lit/decorators.js';
 import style from './ErrorElement.scss?inline';
 
-@customElement('tj-error-element')
 export class TjErrorElement extends LitElement {
   // @ts-expect-error We are using unsafeCSS to inline the styles
   static styles = [unsafeCSS(style)];
@@ -38,4 +37,8 @@ export class TjErrorElement extends LitElement {
       </div>
     `;
   }
+}
+
+if (!customElements.get(TjErrorElement.is)) {
+  customElements.define(TjErrorElement.is, TjErrorElement);
 }

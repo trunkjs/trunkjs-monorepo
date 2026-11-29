@@ -1,14 +1,9 @@
 import {
   createApi,
   createCacheMiddleware,
-  createDeduplicateMiddleware,
   type ApiMiddleware,
 } from '../src';
 import { generatedRoutes, type GeneratedApi } from './generated-api';
-
-// Concurrent GET deduplication. The entry disappears as soon as the request settles.
-const dedup = createDeduplicateMiddleware();
-const deduplicatedApi = createApi<GeneratedApi>(generatedRoutes).use(dedup.middleware);
 
 // Persistent GET cache with mutable TTL and explicit invalidation.
 const cache = createCacheMiddleware({ ttl: 10_000 });
@@ -31,15 +26,18 @@ const logger: ApiMiddleware = async (context, next) => {
   context.setMetadata(startedAt, performance.now());
   try {
     await next();
-  } catch (error) {
-    console.error('request failed', context.name, error);
-    throw error;
   } finally {
     console.log('duration', performance.now() - context.getMetadata<number>(startedAt)!);
   }
 };
 
-void deduplicatedApi;
 void cachedApi;
 void authenticatedApi;
-void logger;
+// Request failure presentation belongs to the global onError callback, not middleware.
+const appApi = authenticatedApi.with({
+  feedback: 'mini',
+  onFeedbackStart: event => console.log('start', event.id),
+  onFeedbackEnd: event => console.log('end', event.id, event.status),
+  onError: event => console.error(event.context.name, event.error),
+}).use(logger);
+void appApi;
