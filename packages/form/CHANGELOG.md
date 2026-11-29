@@ -1,3 +1,7 @@
+## 1.1.0 (2026-11-29)
+
+This was a version bump only for form to align it with other projects, there were no code changes.
+
 ## 1.0.5 (2026-09-10)
 
 This was a version bump only for form to align it with other projects, there were no code changes.
