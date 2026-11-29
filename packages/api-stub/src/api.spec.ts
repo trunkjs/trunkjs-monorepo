@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createApi } from './api';
-import type { ApiRoute, RouteTable } from './types';
+import type { ApiErrorEvent, ApiRoute, RouteTable } from './types';
 
 type TestApi = {
   Test: {
@@ -14,6 +14,30 @@ const routes = {
 
 describe('createApi', () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it('preserves an NDJSON HTTP error body for asynchronous feedback', async () => {
+    const body = {
+      code: 0,
+      message: "Path '/opt/mock/repos/demo1-weba/main/node_modules/@leuffen/themejs2/_tpl' does not exist.",
+      errors: [{ message: 'Missing template directory' }],
+    };
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), {
+      status: 500,
+      statusText: 'Internal Server Error',
+      headers: { 'Content-Type': 'application/json' },
+    })));
+    const details: unknown[] = [];
+    const onError = vi.fn(async (event: ApiErrorEvent) => {
+      await Promise.resolve();
+      details.push(await event.response!.clone().json());
+    });
+    const onLine = vi.fn();
+    const api = createApi<TestApi>(routes, { onError });
+    await expect(api.Test.Get.ndjson({ onLine })).rejects.toThrow('API request failed: 500 Internal Server Error');
+    await vi.waitFor(() => expect(details).toEqual([body]));
+    expect(onError).toHaveBeenCalledOnce();
+    expect(onLine).not.toHaveBeenCalled();
+  });
 
   it('ignores legacy API and application base metadata', () => {
     vi.stubGlobal('document', {
