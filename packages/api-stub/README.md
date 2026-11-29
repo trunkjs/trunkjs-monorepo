@@ -41,7 +41,7 @@ Route parameters are deliberately optional at compile time. Missing parameters a
 | `.path()` | Relative path with parameters and query |
 | `.url()` | URL with base URL, parameters and query |
 | `.request()` | Parsed, typed JSON response |
-| `.ndjson({ onLine })` | Typed JSON object per line; resolves at EOF |
+| `.ndjson({ onLine, terminal })` | Typed JSON object per line; `terminal` optionally checks completion before resolving at EOF |
 | `.raw()` | Native Fetch Response; caller owns the body |
 | `.with(config)` / `.defaults(config)` | Derived API with inherited defaults |
 | `.use(middleware)` | Derived API with middleware |
@@ -104,7 +104,14 @@ for cancellation. A shared transport failure is reported once per error
 callback; every joined caller still receives its own end and rejection.
 
 `.request()` and `.ndjson()` report HTTP, network, parsing and middleware
-failures without swallowing them. `.raw()` retains native Fetch semantics
+failures without swallowing them. HTTP errors include the status, request location
+(without credentials, query or fragment), and a server reason when available in
+JSON (`error.message`, `message`, `detail`, `error`, `title`) or plain text.
+Diagnostics read a clone, so the original `Response` remains available to error
+handlers. Reading is limited to 16 KiB and one second; displayed reasons to 2048
+characters. Recognizable credentials in diagnostic text are redacted before
+truncation. HTML or unreadable bodies fall back to the HTTP status and location.
+Cancellation still propagates as cancellation. `.raw()` retains native Fetch semantics
 (non-2xx responses are returned, not thrown); its lifecycle ends when the
 Response is available, not when the caller finishes reading the body.
 Validation before request context creation and errors in subsequent application
@@ -162,7 +169,34 @@ Joining with `join-full` after unrecorded lines rejects instead of returning
 incomplete history. History is released when the stream ends and grows with
 stream size. Async callbacks are awaited; the initiating call sets diagnostics.
 A failed callback rejects its own call; HTTP, network or parsing errors reject
-all active subscribers. The application checks the final success/failure record.
+all active subscribers.
+
+For operations that require an explicit server result, provide `terminal`:
+
+```ts
+await API.Build.Run.ndjson({
+  onLine: event => console.log(event),
+  terminal: event => {
+    if (event.type !== 'result') return undefined;
+    return event.success ? 'success' : new Error(event.message || 'Build failed');
+  },
+});
+```
+
+The callback runs after `onLine` has finished processing each received object.
+Return `undefined` for intermediate records, `'success'` for the final successful
+record, or an `Error` carrying the server's failure reason. That error rejects the
+call after the record has been delivered. Throwing from either callback also
+rejects the call. Success requires both the final record and a clean EOF; missing
+completion, malformed data, additional records after success and connection
+failures reject through the same feedback lifecycle. An aborted call remains
+`aborted`. Without `terminal`, clean EOF continues to resolve as before.
+
+Each joined caller applies its own completion contract. A caller that joins with
+`join` after the terminal record cannot confirm success and rejects at EOF.
+Use `join-full` from the start when later callers must validate the entire stream.
+The server must send the final record after committing its result; a closed
+connection alone cannot confirm that the operation succeeded.
 
 The server must send `application/x-ndjson` and terminate each JSON object with
 LF or CRLF. Empty lines are ignored. Compression, Content-Length,

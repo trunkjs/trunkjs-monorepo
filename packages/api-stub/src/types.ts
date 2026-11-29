@@ -119,13 +119,20 @@ export type PathInput<T> = Omit<RouteInput<T>, 'body' | 'options' | 'method' | '
 export interface NdjsonOptions<T> {
   /** Called with each parsed JSON object in arrival order. Async callbacks are awaited. */
   onLine: (event: T) => void | Promise<void>;
+  /**
+   * Optional completion contract, evaluated after onLine for each received object.
+   * Return 'success' for the final record, an Error to reject with its cause, or
+   * undefined to continue. When set, EOF without success and records after success
+   * reject. Success still waits for EOF; joined callers validate independently.
+   */
+  terminal?: (event: T) => 'success' | Error | undefined;
   /** Warn after this many milliseconds without a complete record (0 or omitted disables). */
   idleWarningMs?: number;
 }
 
 export type ApiAction<T> = {
   /**
-   * Read an NDJSON response incrementally. Resolves when the stream ends.
+   * Read an NDJSON response incrementally. Resolves at EOF after any terminal check.
    * @example await api.Build.Run.ndjson({ onLine: event => console.log(event) });
    */
   ndjson(input: RouteInput<T> & NdjsonOptions<RouteResponse<T>>): Promise<void>;

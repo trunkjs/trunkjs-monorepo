@@ -3,7 +3,7 @@ import { createApi, type ApiRoute } from '../src';
 type BuildEvent =
   | { type: 'log'; message: string }
   | { type: 'progress'; progress: number }
-  | { type: 'result'; success: boolean };
+  | { type: 'result'; success: boolean; message?: string };
 
 type Routes = {
   Build: { Run: ApiRoute<{}, {}, never, BuildEvent, 'GET'> };
@@ -30,10 +30,17 @@ await API.Build.Run.ndjson({
     if (event.type === 'progress') console.log(event.progress);
     if (event.type === 'result') console.log(event.success);
   },
+  terminal: event => {
+    if (event.type !== 'result') return undefined;
+    return event.success ? 'success' : new Error(event.message || 'Build failed');
+  },
 });
 
 // Output as records arrive: Build started, 50, true.
-console.log('Stream ended');
+console.log('Build confirmed successful and stream ended');
+
+// Missing result, server failure, records after success or a broken connection
+// reject and reach onError. Omitting terminal keeps the default EOF-only behavior.
 
 // Alternative: join a running stream, receiving only future records.
 const first = API.Build.Run.ndjson({ concurrency: 'join', onLine: console.log });
