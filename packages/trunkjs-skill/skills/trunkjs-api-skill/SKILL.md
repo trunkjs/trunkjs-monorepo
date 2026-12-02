@@ -114,7 +114,8 @@ Für responsive Zustände ohne eigene Resize-Listener oder unnötige Einzelfall-
 - `<tj-responsive>` — stellt Responsive-Kontext und dynamische Regeln bereit.
 - Breakpoint-qualifizierte Klassen — aktivieren Klassen/Werte abhängig vom Breakpoint.
 - Arbitrary Values — nur verwenden, wenn bestehende Tokens/Klassen den Sonderfall nicht besser ausdrücken.
-- Package-Skill `trunkjs-responsive` ist für Syntax und technische Grenzen verbindlich.
+- `responsive-user` — verbindlich für Responsive-Syntax, Styles und Arbitrary Values.
+- `responsive-developer` — für Integration, CSS Cascade Layer und Debugging; setzt den User-Skill voraus.
 
 ### @trunkjs/scope – Scope-Runtime und Event-Hilfen
 Für gekapselte Scope-Zustände und Ereignisweitergabe zwischen Komponenten.
