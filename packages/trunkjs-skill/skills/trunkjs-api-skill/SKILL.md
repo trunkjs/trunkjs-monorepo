@@ -54,9 +54,8 @@ Für CMS-, Website-, Jekyll- und Demo-Inhalte mit deklarativer Layout-/Slot-Zuor
 
 - `<tj-content-pane>` — verarbeitet Markdown/Kramdown und erzeugt layoutfähigen Content.
 - Layout-Syntax `{: layout="..."}` — ordnet Blöcke deklarativ Layout-/Custom-Element-Strukturen zu.
-- `content-pane-usage` — für Konsum in Seiten, CMS, Demos und Jekyll.
-- `content-pane-content-elements` — für eigene Custom Elements mit SubLayout-/Slot-Routing.
-- `content-pane-demo` — für Content-Pane-Markup in ausführbaren Demos.
+- `content-pane-user` — für Markdown/Kramdown, Section Tree, Layouts und Slot-Zuweisung.
+- `content-pane-developer` — für Custom Elements, Integration, Demo Viewer und Debugging; setzt den User-Skill voraus.
 
 ### @trunkjs/demo-viewer – Ausführbare Komponenten- und Package-Demos
 Für reproduzierbare, interaktive `*.demo.ts`-Definitionen.
