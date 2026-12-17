@@ -210,6 +210,13 @@ export class FormDataAccessor {
     return Boolean(element.disabled) || element.hasAttribute('disabled') || element.matches(':disabled');
   }
 
+  // Each select-radio host owns a separate shadow tree and exposes its selection as an array.
+  private isRadioGroup(entries: FormDataAccessorEntry[]): boolean {
+    return entries.length > 1 && entries.every(({ name, element }) =>
+      !name.endsWith('[]') && element.matches('nte-input[type="select-radio" i]:not([multiple])')
+    );
+  }
+
   private readGroup(entries: FormDataAccessorEntry[]): unknown {
     const types = new Set(entries.map((entry) => nativeInputType(entry.element)));
     const isArray = entries.some((entry) => entry.name.endsWith('[]'));
@@ -231,6 +238,15 @@ export class FormDataAccessor {
         const value = entry.value;
         return value === undefined ? [] : Array.isArray(value) ? value : [value];
       });
+    }
+
+    if (this.isRadioGroup(entries)) {
+      for (const { value } of entries) {
+        if (Array.isArray(value) ? value.length > 0 : value != null && value !== '') {
+          return value;
+        }
+      }
+      return [];
     }
 
     return entries.length === 1 ? entries[0].value : entries.map((entry) => entry.value).at(-1);
@@ -259,6 +275,22 @@ export class FormDataAccessor {
         const input = entry.element as HTMLInputElement;
         input.checked = selectedValues.has(input.value);
       });
+      return;
+    }
+
+    if (this.isRadioGroup(entries)) {
+      const selected = Array.isArray(value) ? value[0] : value;
+      let assigned = false;
+      for (const entry of entries) {
+        const element = entry.element as FormDataValueElement & { options?: { value: string }[] };
+        const options = element.options?.length
+          ? element.options
+          : Array.from(element.querySelectorAll<HTMLOptionElement>('options option'));
+        const matches = !assigned && selected != null &&
+          options.some((option) => option.value === String(selected));
+        entry.value = matches ? [String(selected)] : [];
+        assigned ||= matches;
+      }
       return;
     }
 
