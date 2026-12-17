@@ -93,8 +93,28 @@ export class TjForm extends HTMLElement {
     Object.assign(this.boundValue, this.dataAccessor.data);
   }
 
+  // Native Radio-Gruppen enden an der Shadow-Root-Grenze jedes Hosts.
+  private clearOtherRadioSelections(target: EventTarget | null): void {
+    const radio = 'nte-input[type="select-radio" i]:not([multiple])';
+    if (!(target instanceof HTMLElement) || !target.matches(radio)) return;
+
+    const entries = this.entries;
+    const source = entries.find(({ element }) => element === target);
+    if (!source || source.name.endsWith('[]') || !Array.isArray(source.value) || !source.value.length) return;
+
+    const group = entries.filter(({ name }) => name === source.name);
+    if (!group.every(({ element }) => element.matches(radio))) return;
+
+    for (const entry of group) {
+      if (entry !== source && (!Array.isArray(entry.value) || entry.value.length)) {
+        entry.value = [];
+      }
+    }
+  }
+
   // Erst vollständig synchronisieren, dann Verbraucher unabhängig von der Listener-Reihenfolge informieren.
-  private readonly handleValueChange = (): void => {
+  private readonly handleValueChange = (event: Event): void => {
+    this.clearOtherRadioSelections(event.target);
     this.syncValue();
     // Nicht bubbelnd: Jede übergeordnete Form verarbeitet selbst das ursprüngliche Input-/Change-Event.
     this.dispatchEvent(new CustomEvent<TjFormUpdateDetail>('update', {
