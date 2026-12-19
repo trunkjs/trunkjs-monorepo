@@ -51,17 +51,25 @@ let globalDebug = false;
 // Revalidate all controllers in registration order. One owner per DOM area.
 function refreshScopes(trigger: string): void {
   const claimed: Element[] = [];
-  for (const controller of controllers) {
-    const target = controller.resolveTarget();
+  const plan = Array.from(controllers, controller => {
+    const { target, status } = controller.resolveTarget();
     if (target && claimed.some(other => other.contains(target) || target.contains(other))) {
-      controller.setTarget(null, 'overlapping target');
-    } else {
-      controller.setTarget(target, target ? 'active' : controller.status);
-      if (target) {
-        claimed.push(target);
-        controller.refresh(trigger);
-      }
+      return { controller, target: null, status: 'overlapping target' };
     }
+    if (target) claimed.push(target);
+    return { controller, target, status };
+  });
+
+  // Release all previous owners before activating any new owner. Otherwise
+  // cleanup of an old scope could restore attributes written by the new scope.
+  for (const { controller, target, status } of plan) {
+    if (controller.targetElement && controller.targetElement !== target) {
+      controller.setTarget(null, target ? 'retargeting' : status);
+    }
+  }
+  for (const { controller, target, status } of plan) {
+    controller.setTarget(target, status);
+    if (target) controller.refresh(trigger);
   }
 }
 
@@ -295,7 +303,8 @@ export class TjHtmlDirectives extends HTMLElement {
     // Target selectors can refer to siblings or elements inserted after connection.
     this.observer = new MutationObserver(records => {
       if (records.some(record => record.type === 'childList'
-        || (record.attributeName !== null && !record.attributeName.startsWith('data-tj-transition')))) {
+        || (record.attributeName !== null && !record.attributeName.startsWith('data-tj-transition')
+          && !(record.attributeName === 'debug' && record.target instanceof TjHtmlDirectives)))) {
         this.schedule('DOM mutation');
       }
     });
@@ -333,26 +342,22 @@ export class TjHtmlDirectives extends HTMLElement {
     }
   }
 
-  resolveTarget(): Element | null {
-    if (this.hasAttribute('disabled')) {
-      this.setTarget(null, 'disabled');
-      return null;
-    }
+  resolveTarget(): { target: Element | null; status: string } {
+    if (this.hasAttribute('disabled')) return { target: null, status: 'disabled' };
     const selector = this.getAttribute('target');
-    if (selector === null) return this;
+    if (selector === null) return { target: this, status: 'active' };
     try {
       const targets = (this.getRootNode() as Document | ShadowRoot).querySelectorAll(selector);
-      if (targets.length === 1) return targets[0];
-      this.setTarget(null, 'target must match exactly one element');
+      if (targets.length === 1) return { target: targets[0], status: 'active' };
+      return { target: null, status: 'target must match exactly one element' };
     } catch {
-      this.setTarget(null, 'invalid target selector');
+      return { target: null, status: 'invalid target selector' };
     }
-    return null;
   }
 
   setTarget(target: Element | null, status: string): void {
     if (this.status !== status || this.root !== target) {
-      if (status !== 'active' && status !== 'disabled' && status !== 'disconnected') {
+      if (status !== 'active' && status !== 'disabled' && status !== 'disconnected' && status !== 'retargeting') {
         console.warn('[tj-html-directives]', status, this.getAttribute('target'), this);
       }
       this.log(status, target);
