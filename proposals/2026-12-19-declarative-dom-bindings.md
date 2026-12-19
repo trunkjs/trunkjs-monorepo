@@ -5,6 +5,7 @@
 | 2026-12-19 | dermatthes | §§ 1–8: Proposal angelegt |
 | 2026-12-19 | dermatthes | §§ 1–5, 7–8, § 9: Package, Direktiven, Scope-Element und Target-Regeln präzisiert |
 | 2026-12-19 | dermatthes | §§ 2, 6, 9–10: Elementname, Jekyll-Abgrenzung und Migrationsprotokoll ergänzt |
+| 2026-12-19 | dermatthes | § 11: Debugging, Inspect-API und Diagnose-Logging spezifiziert |
 
 ## § 1 Ziel
 
@@ -23,7 +24,7 @@ Anwendungsfälle:
 
 Neues eigenständiges Package `@trunkjs/html-directives` unter `packages/html-directives/` im TrunkJS-Monorepo. Die Runtime
 wird über die Web Component `<tj-html-directives>` aktiviert; ohne `target` verarbeitet
-sie ihre eigenen Kindelemente, mit `target` den per CSS-Selector bestimmten Bereich. [geändert]
+sie ihre eigenen Kindelemente, mit `target` den per CSS-Selector bestimmten Bereich.
 
 | Package | Verantwortung |
 |---|---|
@@ -158,7 +159,7 @@ Aufblitzen ausgeblendeter Inhalte vermeiden.
 
 ## § 6 ThemeJS2: Jekyll-Seitenstatus
 
-Die Jekyll-spezifische Datengewinnung und Registrierung liegt außerhalb des TrunkJS-Kerns; TrunkJS stellt nur generische Metadaten- und Function-Registry-Schnittstellen bereit. Der eigentliche Markdown-Text wird nicht in einen Suchindex exportiert. [geändert]
+Die Jekyll-spezifische Datengewinnung und Registrierung liegt außerhalb des TrunkJS-Kerns; TrunkJS stellt nur generische Metadaten- und Function-Registry-Schnittstellen bereit. Der eigentliche Markdown-Text wird nicht in einen Suchindex exportiert.
 
 Jekyll serialisiert den öffentlichen Seitenindex beim Build direkt im gemeinsamen
 Layout. Keine zusätzlichen HTTP-Requests. Stabile Seiten-IDs; fehlende IDs gelten
@@ -225,14 +226,14 @@ Proposal-PR.
 - [Jekyll: Liquid Filters](https://jekyllrb.com/docs/liquid/filters/)
 - [Chrome: Entry/Exit Animations](https://developer.chrome.com/blog/entry-exit-animations)
 
-## § 9 Web Component, Target und Instanzgrenzen [neu]
+## § 9 Web Component, Target und Instanzgrenzen
 
 `<tj-html-directives>` ist ein Scope-Controller, kein erforderlicher Wrapper für den
 verwalteten Inhalt. Ohne `target` verwaltet er seine Descendants. Mit optionalem
 `target` (CSS-Selector, z. B. `body`, `#content`, `.panel`) verwaltet er den
 selektierten Bereich außerhalb oder innerhalb des Elements. Ein Selector muss
 zu genau einem Ziel führen; fehlende oder mehrdeutige Treffer erzeugen eine
-Diagnose statt einer stillen Teilinitialisierung. [neu]
+Diagnose statt einer stillen Teilinitialisierung.
 
 ```html
 <tj-html-directives target="#content"></tj-html-directives>
@@ -246,21 +247,21 @@ Identische Targets sowie Ancestor-/Descendant-Beziehungen gelten als Konflikt,
 auch wenn unterschiedliche Selector-Texte verwendet werden. Die neu
 hinzukommende Instanz bleibt inaktiv und meldet eine klare Konsolenwarnung.
 `target="body"` kollidiert deshalb mit jeder weiteren Instanz, die einen
-Bereich innerhalb von `body` verwaltet. [neu]
+Bereich innerhalb von `body` verwaltet.
 
 Die Runtime verwaltet eine Registry aktiver Scopes, prüft Konflikte beim
 Verbinden, bei Target-Wechseln und bei relevanten dynamischen DOM-Änderungen.
 Beim Disconnect werden Listener, Observer und Registry-Eintrag entfernt.
 Ein deaktivierter Scope darf keine Direktiven auswerten; erneutes Aktivieren
 prüft die Belegung neu. Die konkrete Aktivierungs-API ist vor Implementierung
-festzulegen. [neu]
+festzulegen.
 
 Abnahme: Zwei disjunkte Targets funktionieren unabhängig; identische oder
 verschachtelte Targets werden nicht doppelt initialisiert; nach Entfernen einer
 Instanz kann ihr Target wieder verwendet werden; dynamisches Verschieben
-führt zu erneuter Konfliktprüfung. Keine Implementierung in diesem PR. [neu]
+führt zu erneuter Konfliktprüfung. Keine Implementierung in diesem PR.
 
-## § 10 Versioniertes Migrationsprotokoll [neu]
+## § 10 Versioniertes Migrationsprotokoll
 
 TrunkJS soll eine zentrale `MIGRATIONS.md` erhalten, die bei jeder relevanten Änderung
 von den Repository-Agenten verbindlich fortgeschrieben wird. Jeder Eintrag nennt
@@ -268,7 +269,7 @@ Einführungsdatum, Ausgangs- und Zielversion, betroffene Packages und Dateien,
 Breaking Changes, notwendige Anpassungen und konkrete Migrationsschritte mit
 Vorher-/Nachher-Beispielen, soweit anwendbar. Ein `CHANGELOG.md` kann Änderungen
 zusammenfassen; `MIGRATIONS.md` dokumentiert die für Konsumenten erforderlichen
-Handlungen. [neu]
+Handlungen.
 
 Agenten in abhängigen Repositories ermitteln beim TrunkJS-Update die bisherige und
 die gewünschte Version, lesen alle dazwischenliegenden Migrationseinträge in
@@ -278,9 +279,42 @@ es dürfen keine Anpassungen geraten werden. Bei TrunkJS-PRs mit relevanten API-
 Package-, Konfigurations- oder Verhaltensänderungen ist zu prüfen, ob ein
 Migrationseintrag erforderlich ist. Die Pflicht wird in den Agentenregeln des
 TrunkJS-Repositories verankert. Dieses Proposal beschreibt die Anforderung;
-es erstellt weder die Datei noch die Agentenregel bereits. [neu]
+es erstellt weder die Datei noch die Agentenregel bereits.
 
 Abnahme: Ein Agent kann aus alter und neuer TrunkJS-Version die zutreffenden
 Migrationseinträge identifizieren, betroffene Dateien und erforderliche Schritte
 auflisten und Breaking Changes ohne Kenntnis der Implementierungshistorie
-nachvollziehen. [neu]
+nachvollziehen.
+
+## § 11 Debugging und Diagnose [neu]
+
+Die HTML-Directives-Runtime soll ohne zusätzliches Debug-Panel über Browser-DevTools
+untersucht werden können. Alpine.js dient als Referenz für Scope-Inspektion,
+reaktive Beobachtung und Lifecycle-Hooks; die folgenden TrunkJS-APIs sind eigene
+Vorschläge und keine behaupteten Alpine-APIs. [neu]
+
+| Vorgeschlagene API | Verhalten |
+|---|---|
+| `TrunkJS.htmlDirectives.inspect(element)` | Direktiven, Expressions, Ergebnisse, Sichtbarkeit, Fehler und letzten Auswertungszeitpunkt für das DOM-Element liefern |
+| `TrunkJS.htmlDirectives.list()` | Aktive und konfliktbedingt inaktive Scopes mit Target und Status auflisten |
+| `TrunkJS.htmlDirectives.debug(true / false)` | Diagnostisches Logging zur Laufzeit aktivieren bzw. deaktivieren |
+
+Die `inspect()`-Ausgabe enthält pro Direktive mindestens Typ, unveränderte
+Expression, letztes Ergebnis, effektiven DOM-Zustand, Zeitstempel und einen
+gegebenenfalls aufgetretenen Fehler. Erkannte Abhängigkeiten und Trigger werden
+nur angezeigt, soweit die Runtime sie tatsächlich erfasst; keine scheinbar
+präzisen Dependency-Informationen erfinden. Der Zugriff auf das in DevTools
+selektierte Element soll beispielsweise über `inspect($0)` möglich sein. [neu]
+
+Bei aktiviertem Debug-Modus werden Scope-Initialisierung und -Disconnect,
+Directive-Discovery, Evaluation und Refresh-Trigger, Zustandswechsel,
+Target-Konflikte sowie Fehler protokolliert. Meldungen referenzieren das
+betroffene DOM-Element und den Scope; sie sollen die auslösende Expression
+und einen verständlichen Fehlergrund zeigen. Standardmäßig bleibt Debug-Logging
+aus, damit Produktion nicht mit Logs belastet wird. Keine sensitiven Werte
+ungefiltert in Logs ausgeben. [neu]
+
+Abnahme: Ein Entwickler kann für ein nicht sichtbares Element nachvollziehen,
+welche Direktive es steuert, welchen Wert die Bedingung zuletzt ergab, wann
+und wodurch neu ausgewertet wurde und ob ein Fehler oder Scope-Konflikt
+vorliegt. Debugging darf das reaktive Verhalten nicht verändern. [neu]
