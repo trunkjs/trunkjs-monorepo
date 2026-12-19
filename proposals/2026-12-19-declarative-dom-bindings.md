@@ -4,6 +4,7 @@
 |---|---|---|
 | 2026-12-19 | dermatthes | §§ 1–8: Proposal angelegt |
 | 2026-12-19 | dermatthes | §§ 1–5, 7–8, § 9: Package, Direktiven, Scope-Element und Target-Regeln präzisiert |
+| 2026-12-19 | dermatthes | §§ 2, 6, 9–10: Elementname, Jekyll-Abgrenzung und Migrationsprotokoll ergänzt |
 
 ## § 1 Ziel
 
@@ -20,8 +21,8 @@ Anwendungsfälle:
 
 ## § 2 Architektur und Entwicklerregeln
 
-Neues eigenständiges Package `@trunkjs/html-directives` im TrunkJS-Monorepo. Die Runtime
-wird über die Web Component `<tj-directives>` aktiviert; ohne `target` verarbeitet
+Neues eigenständiges Package `@trunkjs/html-directives` unter `packages/html-directives/` im TrunkJS-Monorepo. Die Runtime
+wird über die Web Component `<tj-html-directives>` aktiviert; ohne `target` verarbeitet
 sie ihre eigenen Kindelemente, mit `target` den per CSS-Selector bestimmten Bereich. [geändert]
 
 | Package | Verantwortung |
@@ -157,6 +158,8 @@ Aufblitzen ausgeblendeter Inhalte vermeiden.
 
 ## § 6 ThemeJS2: Jekyll-Seitenstatus
 
+Die Jekyll-spezifische Datengewinnung und Registrierung liegt außerhalb des TrunkJS-Kerns; TrunkJS stellt nur generische Metadaten- und Function-Registry-Schnittstellen bereit. Der eigentliche Markdown-Text wird nicht in einen Suchindex exportiert. [geändert]
+
 Jekyll serialisiert den öffentlichen Seitenindex beim Build direkt im gemeinsamen
 Layout. Keine zusätzlichen HTTP-Requests. Stabile Seiten-IDs; fehlende IDs gelten
 als unveröffentlicht. Keine Inhalte, privaten Front-Matter-Felder oder
@@ -224,7 +227,7 @@ Proposal-PR.
 
 ## § 9 Web Component, Target und Instanzgrenzen [neu]
 
-`<tj-directives>` ist ein Scope-Controller, kein erforderlicher Wrapper für den
+`<tj-html-directives>` ist ein Scope-Controller, kein erforderlicher Wrapper für den
 verwalteten Inhalt. Ohne `target` verwaltet er seine Descendants. Mit optionalem
 `target` (CSS-Selector, z. B. `body`, `#content`, `.panel`) verwaltet er den
 selektierten Bereich außerhalb oder innerhalb des Elements. Ein Selector muss
@@ -232,7 +235,7 @@ zu genau einem Ziel führen; fehlende oder mehrdeutige Treffer erzeugen eine
 Diagnose statt einer stillen Teilinitialisierung. [neu]
 
 ```html
-<tj-directives target="#content"></tj-directives>
+<tj-directives target="#content"></tj-html-directives>
 <main id="content">
   <div x-show="isPublished('karriere')" x-transition="fade">Karriere</div>
 </main>
@@ -256,3 +259,28 @@ Abnahme: Zwei disjunkte Targets funktionieren unabhängig; identische oder
 verschachtelte Targets werden nicht doppelt initialisiert; nach Entfernen einer
 Instanz kann ihr Target wieder verwendet werden; dynamisches Verschieben
 führt zu erneuter Konfliktprüfung. Keine Implementierung in diesem PR. [neu]
+
+## § 10 Versioniertes Migrationsprotokoll [neu]
+
+TrunkJS soll eine zentrale `MIGRATIONS.md` erhalten, die bei jeder relevanten Änderung
+von den Repository-Agenten verbindlich fortgeschrieben wird. Jeder Eintrag nennt
+Einführungsdatum, Ausgangs- und Zielversion, betroffene Packages und Dateien,
+Breaking Changes, notwendige Anpassungen und konkrete Migrationsschritte mit
+Vorher-/Nachher-Beispielen, soweit anwendbar. Ein `CHANGELOG.md` kann Änderungen
+zusammenfassen; `MIGRATIONS.md` dokumentiert die für Konsumenten erforderlichen
+Handlungen. [neu]
+
+Agenten in abhängigen Repositories ermitteln beim TrunkJS-Update die bisherige und
+die gewünschte Version, lesen alle dazwischenliegenden Migrationseinträge in
+Versionsreihenfolge und wenden die dort beschriebenen Änderungen an. Fehlende
+Angaben oder nicht automatisierbare Schritte müssen ausdrücklich gemeldet werden;
+es dürfen keine Anpassungen geraten werden. Bei TrunkJS-PRs mit relevanten API-,
+Package-, Konfigurations- oder Verhaltensänderungen ist zu prüfen, ob ein
+Migrationseintrag erforderlich ist. Die Pflicht wird in den Agentenregeln des
+TrunkJS-Repositories verankert. Dieses Proposal beschreibt die Anforderung;
+es erstellt weder die Datei noch die Agentenregel bereits. [neu]
+
+Abnahme: Ein Agent kann aus alter und neuer TrunkJS-Version die zutreffenden
+Migrationseinträge identifizieren, betroffene Dateien und erforderliche Schritte
+auflisten und Breaking Changes ohne Kenntnis der Implementierungshistorie
+nachvollziehen. [neu]
