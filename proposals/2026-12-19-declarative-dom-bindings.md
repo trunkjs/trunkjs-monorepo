@@ -7,6 +7,7 @@
 | 2026-12-19 | dermatthes | §§ 2, 6, 9–10: Elementname, Jekyll-Abgrenzung und Migrationsprotokoll ergänzt |
 | 2026-12-19 | dermatthes | § 11: Debugging, Inspect-API und Diagnose-Logging spezifiziert |
 | 2026-12-19 | dermatthes | § 10: Migrationsthema nach ThemeJS2 verlagert |
+| 2026-12-19 | dermatthes | § 11: Lokales Debug-Attribut mit Laufzeitumschaltung ergänzt |
 
 ## § 1 Ziel
 
@@ -264,7 +265,7 @@ führt zu erneuter Konfliktprüfung. Keine Implementierung in diesem PR.
 
 ## § 10 Versioniertes Migrationsprotokoll [gelöscht]
 
-## § 11 Debugging und Diagnose [neu]
+## § 11 Debugging und Diagnose [geändert]
 
 Die HTML-Directives-Runtime soll ohne zusätzliches Debug-Panel über Browser-DevTools
 untersucht werden können. Alpine.js dient als Referenz für Scope-Inspektion,
@@ -296,3 +297,27 @@ Abnahme: Ein Entwickler kann für ein nicht sichtbares Element nachvollziehen,
 welche Direktive es steuert, welchen Wert die Bedingung zuletzt ergab, wann
 und wodurch neu ausgewertet wurde und ob ein Fehler oder Scope-Konflikt
 vorliegt. Debugging darf das reaktive Verhalten nicht verändern. [neu]
+
+### § 11.1 Debug-Modus direkt am Element [neu]
+
+Die Web Component `<tj-html-directives>` unterstützt ein boolesches HTML-Attribut
+`debug`, analog zu anderen TrunkJS-Komponenten. Beispiel:
+
+```html
+<tj-html-directives target="body" debug></tj-html-directives>
+```
+
+Das Attribut aktiviert Diagnose-Logging nur für diese Komponenteninstanz und
+ihren Scope, nicht für andere Instanzen. Es protokolliert gefundene Direktiven,
+Expressions und Auswertungsergebnisse, Sichtbarkeitsentscheidungen,
+Refresh-Auslöser, Fehler und Scope-Konflikte mit DOM-Bezug. Setzen oder Entfernen
+von `debug` zur Laufzeit aktiviert bzw. deaktiviert die Ausgabe ohne erneute
+Initialisierung oder Änderung der reaktiven Funktion. Die globale
+`TrunkJS.htmlDirectives.debug(true / false)`-API bleibt unabhängig nutzbar;
+effektives Logging ist aktiv, wenn entweder globales Debugging oder das lokale
+Attribut aktiv ist. Standardmäßig ist beides deaktiviert. Sensitive Werte
+dürfen nicht ungefiltert protokolliert werden. [neu]
+
+Abnahme: Zwei unabhängige `<tj-html-directives>`-Instanzen zeigen bei lokalem
+`debug` nur Logs der markierten Instanz; dynamisches Entfernen beendet deren
+lokales Logging unmittelbar, ohne State oder DOM-Verhalten zu verändern. [neu]
