@@ -1,8 +1,9 @@
-# Proposal: TrunkJS Bindings
+# Proposal: TrunkJS HTML Directives
 
 | Datum | Benutzername | Kurzbeschreibung |
 |---|---|---|
 | 2026-12-19 | dermatthes | §§ 1–8: Proposal angelegt |
+| 2026-12-19 | dermatthes | §§ 1–5, 7–8, § 9: Package, Direktiven, Scope-Element und Target-Regeln präzisiert |
 
 ## § 1 Ziel
 
@@ -19,11 +20,13 @@ Anwendungsfälle:
 
 ## § 2 Architektur und Entwicklerregeln
 
-Neues eigenständiges Package `@trunkjs/bindings` im TrunkJS-Monorepo.
+Neues eigenständiges Package `@trunkjs/html-directives` im TrunkJS-Monorepo. Die Runtime
+wird über die Web Component `<tj-directives>` aktiviert; ohne `target` verarbeitet
+sie ihre eigenen Kindelemente, mit `target` den per CSS-Selector bestimmten Bereich. [geändert]
 
 | Package | Verantwortung |
 |---|---|
-| Bindings | Attributverarbeitung, Auswertung und DOM-Lifecycle |
+| HTML Directives | Attributverarbeitung, Auswertung und DOM-Lifecycle |
 | Scope | Reaktive Datenbasis; vorhandene Runtime nach Möglichkeit wiederverwenden |
 | Form | Formwerte und Update-Events |
 | Content Pane | Section Tree; bestehende Section-Attribute weiterreichen |
@@ -32,9 +35,9 @@ Neues eigenständiges Package `@trunkjs/bindings` im TrunkJS-Monorepo.
 | ThemeJS2 | Jekyll-Seitenstatus und Theme-Integration |
 
 Alpine.js ist die Referenz für Syntax, Semantik und spätere Erweiterungen.
-Bindings stellt bewusst eine begrenzte Teilmenge bereit und ergänzt sie bei Bedarf
+HTML Directives stellt bewusst eine begrenzte Teilmenge bereit und ergänzt sie bei Bedarf
 um TrunkJS-spezifische Helper und Direktiven. Keine vollständige Alpine-Kompatibilität
-versprechen. Eigene Ergänzungen dokumentieren. Alpine und Bindings dürfen dieselben
+versprechen. Eigene Ergänzungen dokumentieren. Alpine und HTML Directives dürfen dieselben
 `x-*`-Attribute nicht gleichzeitig verarbeiten.
 
 Keine Abhängigkeit von ThemeJS2, Nextrap, Content Pane oder Prolit. Gemeinsame
@@ -45,12 +48,12 @@ Scope-, Evaluator- und Lifecycle-Mechanismen vor einer Neuimplementierung prüfe
 | Attribut | Wirkung |
 |---|---|
 | `x-show="expression"` | Bei truthy anzeigen; Element und Zustand bleiben erhalten |
-| `x-hide="expression"` | Bei truthy ausblenden; Ergänzung zu Alpine |
 | `x-if="expression"` | Template-Inhalt bei truthy erzeugen, sonst entfernen |
 | `x-text="expression"` | Ausdruck als Textinhalt ausgeben |
+| `x-bind="attribute"` | Attribut oder Klasse aus einem Ausdruck setzen |
 | `x-transition[="name"]` | Optionale Enter-/Leave-Transition |
 
-Show und Hide verwenden das native `hidden`-Attribut und müssen mit den
+Show verwendet das native `hidden`-Attribut und müssen mit den
 Display-Styles vorhandener Web Components funktionieren. Pro Element nur eine
 Sichtbarkeitsdirektive verwenden; Konflikte diagnostizieren. Keine Änderung
 fremder Sichtbarkeitszustände ohne explizites Binding.
@@ -104,7 +107,7 @@ stabiler. Nicht vorhandene Felder liefern `undefined`.
 ```
 
 ```typescript
-import { registerBindingFunction } from '@trunkjs/bindings';
+import { registerBindingFunction } from '@trunkjs/html-directives';
 
 registerBindingFunction('isPublished', (id: string) => {
     return pages[id]?.published === true;
@@ -132,12 +135,12 @@ Animation ist optional. Ohne `x-transition` wechselt der Zustand unmittelbar.
 `x-transition` ohne Wert verwendet Fade. Weitere Standard-Effekte: Slide, Scale.
 
 ```typescript
-import '@trunkjs/bindings';
-import '@trunkjs/bindings/transitions.css';
+import '@trunkjs/html-directives';
+import '@trunkjs/html-directives/transitions.css';
 ```
 
 ```html
-<div x-hide="isClosed()" x-transition="slide">Inhalt</div>
+<div x-show="!isClosed()" x-transition="slide">Inhalt</div>
 ```
 
 Das Package exportiert eine separat importierbare CSS-Datei mit Standard-Styles.
@@ -185,8 +188,8 @@ If-Templates müssen im Edit-Modus erreichbar bleiben.
 
 ## § 7 Abgrenzung und Abnahme
 
-Erste Version: Show, Hide, If, Text und CSS-Transitions; Function Registry,
-Form-Helper und reaktive Updates. Repeat/For, Model, Bind, On und Effect sind
+Erste Version: Show, If, Text, Bind und CSS-Transitions; Function Registry,
+Form-Helper und reaktive Updates. Repeat/For, Model, On und Effect sind
 nicht Bestandteil der ersten Version. Erweiterbarkeit vorsehen, keine
 entsprechenden Features vorab implementieren.
 
@@ -195,7 +198,7 @@ Abnahmekriterien:
 - Karriereblock erscheint ausschließlich bei veröffentlichtem Status; fehlende
   Seiten-ID blendet aus.
 - Formularbedingungen reagieren auf native und kompatible Custom Controls;
-  Show/Hide erhalten lokale Eingaben.
+  Show erhält lokale Eingaben.
 - If erstellt und entfernt Instanzen sauber; keine zurückbleibenden Listener.
 - Texte werden nach Eingabe aktualisiert, ohne HTML auszuführen.
 - Enter und Leave laufen optional weich; Fallback und Reduced Motion funktionieren.
@@ -218,3 +221,38 @@ Proposal-PR.
 - [Jekyll: Site Variables](https://jekyllrb.com/docs/variables/)
 - [Jekyll: Liquid Filters](https://jekyllrb.com/docs/liquid/filters/)
 - [Chrome: Entry/Exit Animations](https://developer.chrome.com/blog/entry-exit-animations)
+
+## § 9 Web Component, Target und Instanzgrenzen [neu]
+
+`<tj-directives>` ist ein Scope-Controller, kein erforderlicher Wrapper für den
+verwalteten Inhalt. Ohne `target` verwaltet er seine Descendants. Mit optionalem
+`target` (CSS-Selector, z. B. `body`, `#content`, `.panel`) verwaltet er den
+selektierten Bereich außerhalb oder innerhalb des Elements. Ein Selector muss
+zu genau einem Ziel führen; fehlende oder mehrdeutige Treffer erzeugen eine
+Diagnose statt einer stillen Teilinitialisierung. [neu]
+
+```html
+<tj-directives target="#content"></tj-directives>
+<main id="content">
+  <div x-show="isPublished('karriere')" x-transition="fade">Karriere</div>
+</main>
+```
+
+Mehrere Instanzen sind erlaubt, wenn ihre effektiven DOM-Bereiche disjunkt sind.
+Identische Targets sowie Ancestor-/Descendant-Beziehungen gelten als Konflikt,
+auch wenn unterschiedliche Selector-Texte verwendet werden. Die neu
+hinzukommende Instanz bleibt inaktiv und meldet eine klare Konsolenwarnung.
+`target="body"` kollidiert deshalb mit jeder weiteren Instanz, die einen
+Bereich innerhalb von `body` verwaltet. [neu]
+
+Die Runtime verwaltet eine Registry aktiver Scopes, prüft Konflikte beim
+Verbinden, bei Target-Wechseln und bei relevanten dynamischen DOM-Änderungen.
+Beim Disconnect werden Listener, Observer und Registry-Eintrag entfernt.
+Ein deaktivierter Scope darf keine Direktiven auswerten; erneutes Aktivieren
+prüft die Belegung neu. Die konkrete Aktivierungs-API ist vor Implementierung
+festzulegen. [neu]
+
+Abnahme: Zwei disjunkte Targets funktionieren unabhängig; identische oder
+verschachtelte Targets werden nicht doppelt initialisiert; nach Entfernen einer
+Instanz kann ihr Target wieder verwendet werden; dynamisches Verschieben
+führt zu erneuter Konfliktprüfung. Keine Implementierung in diesem PR. [neu]
