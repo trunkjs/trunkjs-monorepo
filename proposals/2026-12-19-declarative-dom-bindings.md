@@ -235,7 +235,7 @@ zu genau einem Ziel führen; fehlende oder mehrdeutige Treffer erzeugen eine
 Diagnose statt einer stillen Teilinitialisierung. [neu]
 
 ```html
-<tj-directives target="#content"></tj-html-directives>
+<tj-html-directives target="#content"></tj-html-directives>
 <main id="content">
   <div x-show="isPublished('karriere')" x-transition="fade">Karriere</div>
 </main>
