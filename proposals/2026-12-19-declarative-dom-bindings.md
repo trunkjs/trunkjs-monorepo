@@ -6,6 +6,7 @@
 | 2026-12-19 | dermatthes | §§ 1–5, 7–8, § 9: Package, Direktiven, Scope-Element und Target-Regeln präzisiert |
 | 2026-12-19 | dermatthes | §§ 2, 6, 9–10: Elementname, Jekyll-Abgrenzung und Migrationsprotokoll ergänzt |
 | 2026-12-19 | dermatthes | § 11: Debugging, Inspect-API und Diagnose-Logging spezifiziert |
+| 2026-12-19 | dermatthes | § 10: Migrationsthema nach ThemeJS2 verlagert |
 
 ## § 1 Ziel
 
@@ -261,30 +262,7 @@ verschachtelte Targets werden nicht doppelt initialisiert; nach Entfernen einer
 Instanz kann ihr Target wieder verwendet werden; dynamisches Verschieben
 führt zu erneuter Konfliktprüfung. Keine Implementierung in diesem PR.
 
-## § 10 Versioniertes Migrationsprotokoll
-
-TrunkJS soll eine zentrale `MIGRATIONS.md` erhalten, die bei jeder relevanten Änderung
-von den Repository-Agenten verbindlich fortgeschrieben wird. Jeder Eintrag nennt
-Einführungsdatum, Ausgangs- und Zielversion, betroffene Packages und Dateien,
-Breaking Changes, notwendige Anpassungen und konkrete Migrationsschritte mit
-Vorher-/Nachher-Beispielen, soweit anwendbar. Ein `CHANGELOG.md` kann Änderungen
-zusammenfassen; `MIGRATIONS.md` dokumentiert die für Konsumenten erforderlichen
-Handlungen.
-
-Agenten in abhängigen Repositories ermitteln beim TrunkJS-Update die bisherige und
-die gewünschte Version, lesen alle dazwischenliegenden Migrationseinträge in
-Versionsreihenfolge und wenden die dort beschriebenen Änderungen an. Fehlende
-Angaben oder nicht automatisierbare Schritte müssen ausdrücklich gemeldet werden;
-es dürfen keine Anpassungen geraten werden. Bei TrunkJS-PRs mit relevanten API-,
-Package-, Konfigurations- oder Verhaltensänderungen ist zu prüfen, ob ein
-Migrationseintrag erforderlich ist. Die Pflicht wird in den Agentenregeln des
-TrunkJS-Repositories verankert. Dieses Proposal beschreibt die Anforderung;
-es erstellt weder die Datei noch die Agentenregel bereits.
-
-Abnahme: Ein Agent kann aus alter und neuer TrunkJS-Version die zutreffenden
-Migrationseinträge identifizieren, betroffene Dateien und erforderliche Schritte
-auflisten und Breaking Changes ohne Kenntnis der Implementierungshistorie
-nachvollziehen.
+## § 10 Versioniertes Migrationsprotokoll [gelöscht]
 
 ## § 11 Debugging und Diagnose [neu]
 
