@@ -1,0 +1,30 @@
+{
+    "name": "@trunkjs/html-directives",
+    "version": "0.0.0",
+    "main": "./index.js",
+    "repository": {
+        "directory": "packages/html-directives",
+        "type": "git",
+        "url": "https://github.com/trunkjs/trunkjs-monorepo"
+    },
+    "peerDependencies": {
+        "@trunkjs/browser-utils": "^1.0.57",
+        "@trunkjs/scope": "^1.0.0"
+    },
+    "devDependencies": {
+        "@trunkjs/demo-viewer": "*",
+        "@trunkjs/vite-demo-viewer": "*",
+        "@trunkjs/form": "*"
+    },
+    "type": "module",
+    "types": "./index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./index.d.ts",
+            "import": "./index.js",
+            "default": "./index.js"
+        },
+        "./transitions.css": "./transitions.css"
+    },
+    "sideEffects": true
+}
