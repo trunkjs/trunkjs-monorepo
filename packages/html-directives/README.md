@@ -51,7 +51,7 @@ area. Dynamic target changes and added elements are detected.
 
 Use only one visibility directive per element. Use `x-show="!condition"`,
 not `x-hide`. Use `x-bind:value` instead of `x-value` and `x-bind` instead
-of `x-attr`. Repeat, model, event and effect directives are not supported.
+of `x-attr`. Model, event and effect directives are not supported.
 Use a single binding per attribute/class. Avoid expressions with side effects.
 
 ## Data
@@ -113,3 +113,17 @@ state. Inspect only in trusted DevTools; values may include form data.
 Logs exclude arbitrary expression result values.
 
 Demos: `npx nx serve html-directives`, then open `/__tdemo`.
+
+## Keyed arrays
+
+```html
+<template x-for="day in field('dates') || []" x-key="day">
+  <label><span x-text="day"></span><input x-bind:name="'time_' + day"></label>
+</template>
+```
+
+Use one root element per row. Nested templates inherit outer aliases.
+`$index` starts at zero and is the default key. Prefer unique string or
+number keys for editable rows. Listen for `tj-directive-diagnostic` on
+the controller and call preventDefault() to replace console output.
+Inspect detail.element, directive, expression, message and cause locally.

@@ -416,10 +416,24 @@ Inspection results may contain sensitive form values.
 - Use only one visibility directive per element.
 - Do not combine x-show with x-bind:hidden.
 - Do not bind event handlers or directive attributes.
-- No Alpine runtime, x-model, x-for, x-on or x-effect.
+- No Alpine runtime, x-model, x-on or x-effect.
 - Use negated x-show instead of x-hide.
 - Use x-bind:value instead of x-value.
 - Use x-bind instead of x-attr.
 
 Do not invent unsupported directives. Propose the supported
 alternative and ask before implementing new syntax.
+
+## Keyed arrays
+
+```html
+<template x-for="day in field('dates') || []" x-key="day">
+  <label><span x-text="day"></span><input x-bind:name="'time_' + day"></label>
+</template>
+```
+
+Use one root element per row. Nested templates inherit outer aliases.
+`$index` starts at zero and is the default key. Prefer unique string or
+number keys for editable rows. Listen for `tj-directive-diagnostic` on
+the controller and call preventDefault() to replace console output.
+Inspect detail.element, directive, expression, message and cause locally.

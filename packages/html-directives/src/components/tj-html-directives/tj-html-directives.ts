@@ -5,7 +5,7 @@ import { animate } from '../../lib/transition';
 type BindingFunction = (...args: any[]) => unknown;
 type State = Record<string, unknown>;
 type Evaluator = (context: State) => unknown;
-type Kind = 'show' | 'if' | 'text' | 'bind';
+type Kind = 'for' | 'show' | 'if' | 'text' | 'bind';
 
 export interface DirectiveInspection {
   element: Element;
@@ -26,7 +26,21 @@ export interface ScopeInspection {
   status: string;
 }
 
+const locals = new WeakMap<Element, State>();
+
+function rowContext(element: Element): State {
+  const chain: State[] = [];
+  for (let node: Element | null = element; node; node = node.parentElement) {
+    const local = locals.get(node);
+    if (local) chain.unshift(local);
+  }
+  return Object.assign(Object.create(null), ...chain);
+}
+
 interface Binding {
+  rows?: Map<unknown, Element>;
+  keySource?: string | null;
+  keyEvaluator?: Evaluator;
   attribute: string;
   kind: Kind;
   expression: string;
@@ -133,6 +147,7 @@ function compile(expression: string): Evaluator {
 function directives(element: Element): Array<[string, Kind]> {
   return Array.from(element.attributes).flatMap(({ name }): Array<[string, Kind]> => {
     if (name === 'x-show') return [[name, 'show']];
+    if (name === 'x-for') return [[name, 'for']];
     if (name === 'x-if') return [[name, 'if']];
     if (name === 'x-text') return [[name, 'text']];
     if (name === 'x-bind' || name.startsWith('x-bind:')) return [[name, 'bind']];
@@ -260,6 +275,7 @@ function setHidden(element: HTMLElement, hidden: boolean, binding: Binding): voi
 function removeNodes(binding: Binding): void {
   for (const node of binding.nodes ?? []) node.parentNode?.removeChild(node);
   binding.nodes = undefined;
+  binding.rows?.clear();
 }
 
 function dispose(element: Element, binding: Binding): void {
@@ -336,9 +352,18 @@ export class TjHtmlDirectives extends HTMLElement {
     });
   }
 
+  private report(level: 'debug' | 'warn', message: string, ...args: unknown[]): void {
+    const [element, directive, expression, cause] = args;
+    const event = new CustomEvent('tj-directive-diagnostic', {
+      bubbles: true, composed: true, cancelable: true,
+      detail: { controller: this, level, message, element, directive, expression, cause },
+    });
+    if (this.dispatchEvent(event)) console[level]('[tj-html-directives]', message, ...args);
+  }
+
   private log(message: string, ...args: unknown[]): void {
     if (globalDebug || this.hasAttribute('debug')) {
-      console.debug('[tj-html-directives]', message, this, ...args);
+      this.report('debug', message, ...args);
     }
   }
 
@@ -358,7 +383,7 @@ export class TjHtmlDirectives extends HTMLElement {
   setTarget(target: Element | null, status: string): void {
     if (this.status !== status || this.root !== target) {
       if (status !== 'active' && status !== 'disabled' && status !== 'disconnected' && status !== 'retargeting') {
-        console.warn('[tj-html-directives]', status, this.getAttribute('target'), this);
+        this.report('warn', status, this, 'target', this.getAttribute('target'));
       }
       this.log(status, target);
     }
@@ -390,7 +415,7 @@ export class TjHtmlDirectives extends HTMLElement {
       connect(runtime, this.scopeBinding);
       this.scopeConnected = true;
     } catch {
-      console.warn('[tj-html-directives] Could not activate reactive data; use a dedicated scope', this);
+      this.report('warn', 'Could not activate reactive data. Use a dedicated scope', this);
     }
   }
 
@@ -467,6 +492,51 @@ export class TjHtmlDirectives extends HTMLElement {
     }
   }
 
+  // Validate all keys before mutating the live tree. Reuse controls by identity.
+  private repeat(element: Element, binding: Binding, context: State): unknown[] {
+    if (!(element instanceof HTMLTemplateElement) || element.hasAttribute('x-if')) {
+      throw new Error('x-for requires a template without x-if');
+    }
+    const source = element.content.firstElementChild;
+    if (!source || element.content.childElementCount !== 1 || source instanceof HTMLTemplateElement) {
+      throw new Error('Expected one non-template root element per row');
+    }
+    const match = /^\s*([a-zA-Z_$][\w$]*)\s+in\s+([\s\S]+)$/.exec(binding.expression);
+    if (!match || reserved.has(match[1]) || match[1] === '$index') {
+      throw new SyntaxError('Expected item in array with a non-reserved alias');
+    }
+    binding.evaluate ??= compile(match[2]);
+    const items = binding.evaluate(context);
+    if (!Array.isArray(items)) throw new TypeError('Expected an array');
+    const key = element.getAttribute('x-key');
+    if (key !== binding.keySource) {
+      binding.keyEvaluator = key === null ? undefined : compile(key);
+      binding.keySource = key;
+    }
+    const rows = new Map<unknown, Element>();
+    const scopes = new Map<Element, State>();
+    for (const [index, item] of items.entries()) {
+      const local = { [match[1]]: item, $index: index };
+      const id = binding.keyEvaluator ? binding.keyEvaluator(Object.assign(Object.create(context), local)) : index;
+      if ((typeof id !== 'string' && !Number.isFinite(id)) || rows.has(id)) {
+        throw new Error('Expected a unique string or numeric key at index ' + index);
+      }
+      const row = binding.rows?.get(id) ?? document.importNode(source, true);
+      rows.set(id, row);
+      scopes.set(row, local);
+    }
+    for (const [id, row] of binding.rows ?? []) if (!rows.has(id)) row.remove();
+    let cursor: Element = element;
+    for (const [row, local] of scopes) {
+      locals.set(row, local);
+      if (cursor.nextSibling !== row) cursor.after(row);
+      cursor = row;
+    }
+    binding.rows = rows;
+    binding.nodes = Array.from(rows.values());
+    return items;
+  }
+
   private evaluate(element: Element, binding: Binding, root: Element, trigger: string): void {
     binding.timestamp = Date.now();
     binding.trigger = trigger;
@@ -479,10 +549,11 @@ export class TjHtmlDirectives extends HTMLElement {
         throw new Error('x-if requires a template element');
       }
       const editing = this.hasAttribute('editing');
-      if (!(editing && visibility)) binding.evaluate ??= compile(binding.expression);
-      const result = editing && visibility ? true : binding.evaluate?.(contextFor(element, root, this.state));
+      const context = Object.assign(contextFor(element, root, this.state), rowContext(element));
+      if (binding.kind !== 'for' && !(editing && visibility)) binding.evaluate ??= compile(binding.expression);
+      const result = binding.kind === 'for' ? this.repeat(element, binding, context)
+        : editing && visibility ? true : binding.evaluate?.(context);
       binding.result = result;
-      binding.error = undefined;
       if (visibility) this.applyVisibility(element, binding, Boolean(result), editing);
       else if (binding.kind === 'text') {
         if (!binding.restore.has('text')) {
@@ -491,18 +562,20 @@ export class TjHtmlDirectives extends HTMLElement {
         }
         const text = result == null ? '' : String(result);
         if (element.textContent !== text) element.textContent = text;
-      } else {
+      } else if (binding.kind === 'bind') {
         applyBind(element, binding, result);
       }
+      binding.error = undefined;
       // Never log arbitrary expression results (which may contain form secrets).
       this.log('evaluated', element, binding.attribute, binding.expression,
         visibility ? Boolean(result) : typeof result);
     } catch (error) {
-      const message = error instanceof Error ? error.name : 'EvaluationError';
-      if (binding.error !== message) {
-        console.warn('[tj-html-directives] Evaluation failed', element, binding.attribute,
-          binding.expression, message);
-      }
+      const key = element.getAttribute('x-key');
+      const message = binding.attribute + '="' + binding.expression + '"'
+        + (binding.kind === 'for' && key !== null ? ' x-key="' + key + '"' : '')
+        + ' on <' + element.localName + '>: ' + String(error);
+      if (binding.error !== message) this.report('warn', message, element, binding.attribute, binding.expression, error);
+      if (binding.kind === 'for') removeNodes(binding);
       binding.error = message;
       binding.result = undefined;
       if (visibility && (binding.kind === 'if' ? element instanceof HTMLTemplateElement
