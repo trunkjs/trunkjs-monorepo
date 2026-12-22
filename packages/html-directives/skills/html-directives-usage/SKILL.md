@@ -2,7 +2,9 @@
 name: html-directives-usage
 description: Use @trunkjs/html-directives to bind trusted HTML to form values,
   reactive state and registered functions using tj-html-directives, x-show,
-  x-if, x-text, x-bind, x-ref, named controllers and x-transition.
+  x-if, x-text, x-bind, x-ref, named controllers and x-transition. Also covers
+  Markdown with Kramdown layouts, form placement, nested sections,
+  responsive styles and inline scripts.
 ---
 
 # TrunkJS HTML Directives
@@ -15,6 +17,122 @@ Add reactive HTML bindings without Alpine.js or a template renderer.
 import '@trunkjs/html-directives';
 import '@trunkjs/html-directives/transitions.css'; // Optional
 ```
+
+## Markdown alternative with Content Pane
+
+Use this syntax when the page renders Kramdown with block attributes
+inside `<tj-content-pane>`. Plain Markdown does not interpret `layout`.
+Load `@trunkjs/content-pane` alongside HTML Directives in the application
+bundle. Add `@trunkjs/form` for `tj-form` and `@trunkjs/responsive` for
+`tj-responsive` only when used. Reuse existing page wrappers.
+
+Paste the examples after any page front matter. Keep each attribute
+line directly below its horizontal rule or heading.
+
+### Toggle a section from a field
+
+The form wraps the controller here. Checking the box reveals the
+entire **Callback time** section without a custom script.
+
+```markdown
+---
+{: layout="1;tj-form" }
+
+---
+{: layout="1.5;tj-html-directives" }
+
+## Contact
+
+<label><input type="checkbox" name="callback"> Request a callback</label>
+
+## Callback time
+{: layout="section" section-x-show="field('callback')" }
+
+<label>Preferred time <input type="time" name="time"></label>
+
+---
+{: layout="/1.5;" }
+
+This paragraph is inside the form but outside the controller.
+
+---
+{: layout="/1;" }
+```
+
+Keep the triggering field and its dependent content in the managed
+area. For a standalone controller, remove the opening `tj-form` rule,
+change `1.5;tj-html-directives` to `1;tj-html-directives` and remove
+`/1.5;`. Keep the final `/1;`. Hidden fields retain their values.
+See [Conditional form fields](#conditional-form-fields) before submitting.
+
+### Share state across steps with an inline controller
+
+Put the controller **outside** the form when a summary after the form
+needs the same state. The button toggles the second step and the summary.
+The script belongs in the same trusted Markdown source if the renderer
+preserves scripts and the page permits their execution. Otherwise register
+the same initializer in the application bundle.
+
+```markdown
+---
+{: layout="1;tj-html-directives" section-controller="visitPreferences" }
+
+---
+{: layout="tj-form" section-x-ref="form" section-hidden="hidden" }
+
+## Appointment request
+
+<button type="button" x-ref="toggle" x-bind:aria-expanded="String(showDays)">
+  Toggle preferred days
+</button>
+
+## Preferred days
+{: layout="section" section-x-show="showDays" section-style-md="max-width: 36rem" }
+
+<label>Which days work for you? <input name="days"></label>
+
+---
+{: layout="/1.5;" }
+
+<p x-show="showDays">Preferred days: <span x-text="value('[name=days]')"></span></p>
+
+---
+{: layout="/1;" }
+
+<script>
+  window.HTMLDirectives ??= { controllers: {} };
+  window.HTMLDirectives.controllers.visitPreferences = directive => {
+    const { form, toggle } = directive.refs;
+    const state = directive.reactive({ showDays: false });
+    directive.on(toggle, 'click', () => {
+      state.showDays = !state.showDays;
+    });
+    form.hidden = false;
+  };
+</script>
+```
+
+The summary uses `value()` to search the controller target across the
+form boundary. The initializer reveals the form after attaching its
+listener. Use a unique controller name to avoid replacing an existing
+initializer. This example does not submit data.
+
+### Layout levels and responsive sections
+
+- `1;tj-html-directives` opens a wrapper above level 2. The following
+  unnumbered `tj-form` rule opens at 1.5 (last fixed level plus 0.5).
+- Each `##` starts a sibling at level 2. A `###` starts a child at level 3.
+  `/2;` closes the current step and its children, leaving the form open.
+  `/1.5;` also closes the form. Use `/1;` alone to close everything
+  inside the controller when no shared summary follows.
+- On a heading, `x-show` affects only the heading. `section-x-show`
+  places `x-show` on the generated wrapper, including its body and nested
+  sections. The same prefix maps `section-x-ref` to `x-ref`.
+- With an enclosing `<tj-responsive>` around the content pane,
+  `section-style-md` becomes `style-md` on the section and limits its width
+  from the `md` breakpoint. Use `section-class="md:my-class"` for a class
+  supplied by the site. Omit responsive attributes without that runtime.
+  Keep one set of fields and refs across breakpoints.
 
 ## Controller
 
