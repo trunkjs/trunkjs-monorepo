@@ -24,6 +24,7 @@ import '@trunkjs/html-directives/transitions.css'; // optional
 
 ```rnc
 tj-html-directives = element tj-html-directives {
+  attribute controller { text }?,
   attribute target { text }?,    # CSS selector; exactly one element
   attribute disabled { text }?,  # Boolean; release target and restore bindings
   attribute editing { text }?,   # Boolean; bypass visibility conditions
@@ -54,7 +55,43 @@ not `x-hide`. Use `x-bind:value` instead of `x-value` and `x-bind` instead
 of `x-attr`. Model, event and effect directives are not supported.
 Use a single binding per attribute/class. Avoid expressions with side effects.
 
-## Data
+## Named controllers
+
+The application bundle loads `@trunkjs/html-directives` once. The following
+plain script may run before or after that bundle. Each click updates only the
+counter in its own instance.
+
+```html
+<tj-html-directives controller="counter">
+  <button type="button" x-ref="add">Add</button>
+  <output x-text="count"></output>
+</tj-html-directives>
+<script>
+  window.HTMLDirectives ??= { controllers: {} };
+  window.HTMLDirectives.controllers.counter = directive => {
+    const state = directive.reactive({ count: 0 });
+    directive.on(directive.refs.add, 'click', () => state.count++);
+  };
+</script>
+```
+
+Modules can import `{ HTMLDirectives }` from `@trunkjs/html-directives`.
+It is the same API as `window.HTMLDirectives` and `TrunkJS.htmlDirectives`.
+The bootstrap line is optional after the bundle loads.
+
+- Register a synchronous initializer. Bindings wait for the document to be
+  parsed, the target to be available and the name to be registered.
+- `directive.reactive(initial)` creates and attaches an instance-local scope.
+- `directive.refs` reads the current target's descendants by unique `x-ref`.
+  Delegate repeated rows to a stable parent instead of duplicating names.
+- `directive.on(target, event, handler)` cleans up on disconnect, disable,
+  target change or initializer replacement. Reconnection starts a fresh scope.
+- `HTMLDirectives.list()` shows the controller name and status. An unregistered
+  name stays `waiting`. Initialization failures set `error` and report the
+  element, controller name and cause via `tj-directive-diagnostic`.
+  Assign a corrected initializer to retry. Deleting the entry resumes waiting.
+
+## Data without a named controller
 
 ```ts
 import { defineReactiveScope } from '@trunkjs/scope';

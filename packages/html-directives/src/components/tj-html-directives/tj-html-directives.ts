@@ -1,5 +1,8 @@
 import { FormDataAccessor } from '@trunkjs/browser-utils';
-import { connect, disconnect, getRuntime, type ScopeBinding } from '@trunkjs/scope';
+import {
+  connect, defineReactiveScope, disconnect, getRuntime,
+  type ReactiveScopeDefinition, type ScopeBinding,
+} from '@trunkjs/scope';
 import { animate } from '../../lib/transition';
 
 type BindingFunction = (...args: any[]) => unknown;
@@ -20,7 +23,10 @@ export interface DirectiveInspection {
   mounted?: boolean;
 }
 
+export type DirectiveController = (directive: TjHtmlDirectives) => void;
+
 export interface ScopeInspection {
+  name: string | null;
   controller: TjHtmlDirectives;
   target: Element | null;
   status: string;
@@ -61,6 +67,31 @@ const functions = new Map<string, BindingFunction>();
 const controllers = new Set<TjHtmlDirectives>();
 const reserved = new Set(['value', 'field', 'previousField', '$data']);
 let globalDebug = false;
+
+// Plain scripts can populate this object before the bundle loads.
+const host = globalThis as typeof globalThis & {
+  HTMLDirectives?: { controllers?: Record<string, DirectiveController> };
+  TrunkJS?: { htmlDirectives?: typeof htmlDirectives };
+};
+const registrations: Record<string, DirectiveController> = Object.create(null);
+const namedControllers = new Proxy(registrations, {
+  set(registry, key, callback) {
+    if (typeof key !== 'string' || !key.trim() || typeof callback !== 'function') {
+      throw new TypeError('Expected a named HTML Directives controller function: ' + String(key));
+    }
+    if (registry[key] !== callback) {
+      registry[key] = callback;
+      queueMicrotask(() => refreshScopes('controller registered'));
+    }
+    return true;
+  },
+  deleteProperty(registry, key) {
+    const removed = Reflect.deleteProperty(registry, key);
+    if (removed) queueMicrotask(() => refreshScopes('controller removed'));
+    return removed;
+  },
+});
+Object.assign(namedControllers, host.HTMLDirectives?.controllers);
 
 // Revalidate all controllers in registration order. One owner per DOM area.
 function refreshScopes(trigger: string): void {
@@ -286,7 +317,7 @@ function dispose(element: Element, binding: Binding): void {
 }
 
 export class TjHtmlDirectives extends HTMLElement {
-  static get observedAttributes(): string[] { return ['target', 'disabled', 'editing']; }
+  static get observedAttributes(): string[] { return ['controller', 'target', 'disabled', 'editing']; }
 
   private root: Element | null = null;
   private observer?: MutationObserver;
@@ -297,6 +328,45 @@ export class TjHtmlDirectives extends HTMLElement {
   private pendingTrigger = 'initial';
   private scopeConnected = false;
   status = 'disconnected';
+  private activeName = '';
+  private initializer?: DirectiveController;
+  private listeners?: AbortController;
+  private readonly documentReady = () => this.schedule('document parsed');
+
+  /** Resolve references only inside this instance's managed area. */
+  get refs(): Record<string, HTMLElement> {
+    const refs: Record<string, HTMLElement> = Object.create(null);
+    this.root?.querySelectorAll<HTMLElement>('[x-ref]').forEach(element => {
+      const key = element.getAttribute('x-ref')!.trim();
+      if (!key || refs[key]) {
+        const error = new Error('Empty or duplicate x-ref="' + key + '" in controller "' + this.activeName + '"');
+        this.report('warn', error.message, element, 'x-ref', key, error);
+        return;
+      }
+      refs[key] = element;
+    });
+    return refs;
+  }
+
+  reactive<T extends ReactiveScopeDefinition>(definition: T) {
+    const state = defineReactiveScope(definition);
+    this.data = state;
+    return state;
+  }
+
+  /** Listener lifetime follows the managed target, including controller replacement. */
+  on(target: EventTarget, type: string, handler: EventListener): void {
+    if (!this.listeners) throw new Error('Cannot listen for "' + type + '" without an active target');
+    target.addEventListener(type, event => {
+      try {
+        handler.call(target, event);
+      } catch (cause) {
+        if (event.cancelable) event.preventDefault();
+        this.report('warn', 'Controller "' + this.activeName + '" failed on "' + type + '": ' + String(cause),
+          target, 'controller', this.activeName, cause);
+      }
+    }, { signal: this.listeners.signal });
+  }
 
   private readonly scopeBinding: ScopeBinding = {
     changed: () => this.refresh('scope update'),
@@ -316,6 +386,9 @@ export class TjHtmlDirectives extends HTMLElement {
 
   connectedCallback(): void {
     controllers.add(this);
+    if (this.ownerDocument.readyState === 'loading') {
+      this.ownerDocument.addEventListener('DOMContentLoaded', this.documentReady, { once: true });
+    }
     // Target selectors can refer to siblings or elements inserted after connection.
     this.observer = new MutationObserver(records => {
       if (records.some(record => record.type === 'childList'
@@ -331,6 +404,7 @@ export class TjHtmlDirectives extends HTMLElement {
 
   disconnectedCallback(): void {
     this.log('disconnect');
+    this.ownerDocument.removeEventListener('DOMContentLoaded', this.documentReady);
     this.observer?.disconnect();
     this.observer = undefined;
     controllers.delete(this);
@@ -381,6 +455,10 @@ export class TjHtmlDirectives extends HTMLElement {
   }
 
   setTarget(target: Element | null, status: string): void {
+    const name = target ? this.getAttribute('controller')?.trim() ?? '' : '';
+    const init = name && this.ownerDocument.readyState !== 'loading' ? namedControllers[name] : undefined;
+    if (target && this.root === target && this.activeName === name && this.initializer === init) return;
+
     if (this.status !== status || this.root !== target) {
       if (status !== 'active' && status !== 'disabled' && status !== 'disconnected' && status !== 'retargeting') {
         this.report('warn', status, this, 'target', this.getAttribute('target'));
@@ -388,7 +466,9 @@ export class TjHtmlDirectives extends HTMLElement {
       this.log(status, target);
     }
     this.status = status;
-    if (this.root === target) return;
+    if (!target && !this.root) return;
+    this.listeners?.abort();
+    this.listeners = undefined;
     this.root?.removeEventListener('input', this.onInput, true);
     this.root?.removeEventListener('change', this.onInput, true);
     for (const form of this.forms) {
@@ -402,15 +482,43 @@ export class TjHtmlDirectives extends HTMLElement {
     }
     this.bindings.clear();
     this.disconnectScope();
+    if (this.activeName) this.state = {};
     this.root = target;
-    target?.addEventListener('input', this.onInput, true);
-    target?.addEventListener('change', this.onInput, true);
+    this.activeName = name;
+    this.initializer = init;
+    if (!target) return;
+    if (name && !init) {
+      this.status = 'waiting';
+      this.log('Waiting for controller "' + name + '"', this, 'controller', name);
+      return;
+    }
+
+    const listeners = this.listeners = new AbortController();
+    if (init) {
+      this.status = 'initializing';
+      try {
+        init(this);
+      } catch (cause) {
+        listeners.abort();
+        this.listeners = undefined;
+        this.disconnectScope();
+        this.state = {};
+        this.status = 'error';
+        this.report('warn', 'Controller "' + name + '" failed to initialize: ' + String(cause),
+          this, 'controller', name, cause);
+        return;
+      }
+      if (listeners.signal.aborted) return;
+      this.status = 'active';
+    }
+    target.addEventListener('input', this.onInput, true);
+    target.addEventListener('change', this.onInput, true);
     this.connectScope();
   }
 
   private connectScope(): void {
     const runtime = getRuntime(this.state);
-    if (!this.root || !runtime || this.scopeConnected) return;
+    if (!this.root || !runtime || this.scopeConnected || this.status !== 'active') return;
     try {
       connect(runtime, this.scopeBinding);
       this.scopeConnected = true;
@@ -452,7 +560,7 @@ export class TjHtmlDirectives extends HTMLElement {
   /** Refresh this scope after programmatic data or control changes. */
   refresh(trigger = 'explicit refresh'): void {
     const root = this.root;
-    if (!root || this.hasAttribute('disabled')) return;
+    if (!root || this.status !== 'active' || this.hasAttribute('disabled')) return;
     this.log('refresh', trigger);
     this.syncForms(root);
     for (const [element, entries] of this.bindings) {
@@ -626,12 +734,13 @@ export class TjHtmlDirectives extends HTMLElement {
 
 /** DevTools: TrunkJS.htmlDirectives.inspect($0), list(), debug(true). */
 export const htmlDirectives = {
+  controllers: namedControllers,
   inspect(element: Element): DirectiveInspection[] {
     return Array.from(controllers).flatMap(controller => controller.inspect(element));
   },
   list(): ScopeInspection[] {
     return Array.from(controllers, controller => ({
-      controller, target: controller.targetElement, status: controller.status,
+      name: controller.getAttribute('controller'), controller, target: controller.targetElement, status: controller.status,
     }));
   },
   debug(enabled: boolean): void { globalDebug = enabled; },
@@ -641,10 +750,14 @@ export const htmlDirectives = {
 if (!customElements.get('tj-html-directives')) {
   customElements.define('tj-html-directives', TjHtmlDirectives);
 }
-const global = globalThis as typeof globalThis & { TrunkJS?: { htmlDirectives?: typeof htmlDirectives } };
-(global.TrunkJS ??= {}).htmlDirectives = htmlDirectives;
+export const HTMLDirectives = htmlDirectives;
+host.HTMLDirectives = HTMLDirectives;
+(host.TrunkJS ??= {}).htmlDirectives = HTMLDirectives;
 
 declare global {
+  interface Window {
+    HTMLDirectives: typeof htmlDirectives;
+  }
   interface HTMLElementTagNameMap {
     'tj-html-directives': TjHtmlDirectives;
   }

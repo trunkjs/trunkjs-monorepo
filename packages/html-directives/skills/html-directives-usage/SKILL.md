@@ -2,7 +2,7 @@
 name: html-directives-usage
 description: Use @trunkjs/html-directives to bind trusted HTML to form values,
   reactive state and registered functions using tj-html-directives, x-show,
-  x-if, x-text, x-bind and x-transition.
+  x-if, x-text, x-bind, x-ref, named controllers and x-transition.
 ---
 
 # TrunkJS HTML Directives
@@ -20,6 +20,7 @@ import '@trunkjs/html-directives/transitions.css'; // Optional
 
 ```rnc
 tj-html-directives = element tj-html-directives {
+  attribute controller { text }?,
   attribute target { text }?,
   attribute disabled { text }?,
   attribute editing { text }?,
@@ -30,6 +31,7 @@ tj-html-directives = element tj-html-directives {
 
 | Attribute | Effect |
 |---|---|
+| `controller` | Name in `HTMLDirectives.controllers` |
 | `target` | CSS selector matching exactly one managed element |
 | `disabled` | Deactivate controller and release its target |
 | `editing` | Force visibility without changing data |
@@ -316,33 +318,48 @@ form or tj-form, otherwise the managed target.
 Input/change events, tj-form update events and DOM
 mutations trigger automatic refreshes.
 
-## Reactive data
+## Named controllers
+
+The application bundle loads `@trunkjs/html-directives` once. The following
+plain script may run before or after that bundle. Each click updates only the
+counter in its own instance.
 
 ```html
-<tj-html-directives id="page">
-  <h2 x-text="title"></h2>
-  <p x-show="published">Publication active</p>
+<tj-html-directives controller="counter">
+  <button type="button" x-ref="add">Add</button>
+  <output x-text="count"></output>
 </tj-html-directives>
+<script>
+  window.HTMLDirectives ??= { controllers: {} };
+  window.HTMLDirectives.controllers.counter = directive => {
+    const state = directive.reactive({ count: 0 });
+    directive.on(directive.refs.add, 'click', () => state.count++);
+  };
+</script>
 ```
 
-```ts
-import { defineReactiveScope } from '@trunkjs/scope';
+Modules can import `{ HTMLDirectives }` from `@trunkjs/html-directives`.
+It is the same API as `window.HTMLDirectives` and `TrunkJS.htmlDirectives`.
+The bootstrap line is optional after the bundle loads.
 
-const controller = document.querySelector('tj-html-directives')!;
-const state = defineReactiveScope({
-  title: 'Careers',
-  published: false
-});
+- Register a synchronous initializer. Bindings wait for the document to be
+  parsed, the target to be available and the name to be registered.
+- `directive.reactive(initial)` creates and attaches an instance-local scope.
+- `directive.refs` reads the current target's descendants by unique `x-ref`.
+  Delegate repeated rows to a stable parent instead of duplicating names.
+- `directive.on(target, event, handler)` cleans up on disconnect, disable,
+  target change or initializer replacement. Reconnection starts a fresh scope.
+- `HTMLDirectives.list()` shows the controller name and status. An unregistered
+  name stays `waiting`. Initialization failures set `error` and report the
+  element, controller name and cause via `tj-directive-diagnostic`.
+  Assign a corrected initializer to retry. Deleting the entry resumes waiting.
 
-controller.data = state;
-state.published = true;
-```
-
-Use a dedicated reactive scope per controller.
+## Data without a named controller
 
 For plain objects, refresh after mutations.
 
 ```ts
+const controller = document.querySelector('tj-html-directives')!;
 controller.data = { title: 'News', published: false };
 controller.data.published = true;
 controller.refresh();
